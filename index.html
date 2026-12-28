@@ -14,14 +14,17 @@
     <p>Move over an image, then slowly out of it. <a href="#more">The circle grows over links.</a></p>
     <div class="grid">
       <a class="card" data-goo href="#stripes"><img src="./demo/stripes.svg" width="1200" height="800" alt="Coloured stripes"></a>
-      <a class="card" data-goo href="#checks"><img src="./demo/checks.svg" width="1200" height="800" alt="Pink and red checks"></a>
+      <a class="card card--border" data-goo href="#border">Only a border: the line turns to goo</a>
       <a class="card" data-goo href="#rings">
         <img src="./demo/rings.svg" width="1200" height="800" alt="Coloured rings">
         <span class="caption">Text on a gradient</span>
       </a>
       <div class="card card--plain" data-goo>No image: plain goo</div>
     </div>
-    <button class="pill" type="button" data-goo>Pill button</button>
+    <div class="pills">
+      <button class="pill" type="button" data-goo>Pill button</button>
+      <button class="pill pill--border" type="button" data-goo>Border button</button>
+    </div>
     <p id="more">Try the settings in the panel, then copy the code for them.</p>
   </main>
   <form class="settings" aria-label="Settings">

@@ -29,7 +29,10 @@ export interface GooeyCursorOptions {
   links?: string;
   /** Any CSS colour. Default `'#55b29f'`. */
   color?: string;
-  /** `'image'` fills the circle with the image too, WebGL only. Default `'image'`. */
+  /**
+   * `'image'` runs the image (WebGL only) or border on into the circle, `'color'`
+   * keeps the circle in its colour. Default `'image'`.
+   */
   circle?: 'image' | 'color';
   /**
    * Keeps the circle visible. `'invert'` inverts whatever is under it, `'switch'`

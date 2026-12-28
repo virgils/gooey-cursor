@@ -8,7 +8,7 @@ const known = new Map();
 let context = null;
 
 // Any CSS colour as [r, g, b, alpha] from 0 to 1
-function parse(css) {
+export function parse(css) {
   if (!known.has(css)) {
     context ??= document.createElement('canvas').getContext('2d', { willReadFrequently: true });
     context.clearRect(0, 0, 1, 1);
@@ -30,6 +30,22 @@ function backgroundOf(el) {
     if (color[3] > 0.5) return color;
   }
   return null;
+}
+
+// The colour behind an element that is see-through itself, or null if there is a picture
+export function behind(el) {
+  const layers = [];
+  for (let node = el.parentElement; node; node = node.parentElement) {
+    const { backgroundColor, backgroundImage } = getComputedStyle(node);
+    if (backgroundImage !== 'none') return null;
+    layers.push(parse(backgroundColor));
+    if (layers.at(-1)[3] === 1) break;
+  }
+  const mixed = layers.reduceRight(
+    (under, [r, g, b, alpha]) => [r, g, b].map((n, i) => under[i] + (n - under[i]) * alpha),
+    [1, 1, 1], // a page without a background
+  );
+  return `rgb(${mixed.map((n) => Math.round(n * 255)).join(' ')})`;
 }
 
 // The colour for a circle in `color` over `el`, or null if it can stay as it is

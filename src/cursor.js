@@ -2,6 +2,7 @@
 // along by a neck of goo, which thins as it stretches and snaps once the circle
 // is far enough away. Drawn by goo-gl.js, or by the lighter goo-svg.js.
 import { contrastOver } from './contrast.js';
+import { borderWidth, createBorderRenderer } from './goo-border.js';
 import { createSvgRenderer } from './goo-svg.js';
 import { createOutline } from './outline.js';
 
@@ -10,7 +11,7 @@ export const DEFAULTS = {
   targets: '[data-goo]', // selector for the thumbnails
   links: 'a, button', // the circle grows over these, as the hand cursor is gone
   color: '#55b29f', // any CSS colour
-  circle: 'image', // the image runs on into the circle, WebGL only; or 'color'
+  circle: 'image', // the image or border runs on into the circle; or 'color'
   // Keeps the circle visible: 'invert' inverts whatever is under it, 'switch'
   // turns it dark or white over its own colour, 'none' does nothing
   contrast: 'invert',
@@ -77,6 +78,7 @@ export function createGooeyCursor(options = {}) {
         renderer = webgl ?? createSvgRenderer(svg);
       });
   }
+  const borders = createBorderRenderer(svg); // for boxes that are only a border
   // The circle and its tail, and the same again on top for `contrast`
   const contrastSvg = svgEl('svg', document.body);
   contrastSvg.setAttribute('class', 'gooey-cursor');
@@ -97,12 +99,13 @@ export function createGooeyCursor(options = {}) {
   let goos = []; // stuck to an edge, or shrinking back into it after the snap
   let tail = null; // what the circle keeps of the neck after the snap
   // Only with `circle: 'image'`
-  let tint = 0; // 0 is a circle in the colour, 1 one full of image
-  let filled = false; // the renderer has an image for the circle
+  let tint = 0; // 0 is a circle in the colour, 1 one full of image, or only a border
+  let filledBy = null; // the renderer that draws the circle like that
   let contrast = 0; // 0 is the circle as it is, 1 the one on top
   let lastTime = 0;
   let rafId = 0;
 
+  const rendererOf = (goo) => (goo.border ? borders : renderer);
   const thumbOf = (el) => el?.closest(o.targets) ?? null;
 
   // How the image moves along with goo of this length
@@ -131,7 +134,20 @@ export function createGooeyCursor(options = {}) {
     // Goo follows corners that are round enough, and stays off the others.
     // Also off corners that differ, or are partly covered.
     const round = corner >= o.radius * 1.5 && top === ownTop && !borderRadius.includes(' ');
-    return { left, right, top, bottom, corner, round };
+    return { left, right, top, bottom, corner, round, covered: top !== ownTop };
+  }
+
+  // The line through the middle of a border, on whole pixels as browsers draw it
+  function insideBorder(rect, width) {
+    const ratio = window.devicePixelRatio || 1;
+    const inset = (side, sign) => Math.round(rect[side] * ratio) / ratio + (sign * width) / 2;
+    return {
+      left: inset('left', 1),
+      right: inset('right', -1),
+      top: inset('top', 1),
+      bottom: inset('bottom', -1),
+      corner: Math.max(0, rect.corner - width / 2),
+    };
   }
 
   // The circle relative to the outline: `d` px out from it, `along` px down it
@@ -139,7 +155,8 @@ export function createGooeyCursor(options = {}) {
     const rect = visibleRect(goo.el);
     // Without a side the goo is on a round outline, which can stop being one
     if (!rect || rect.round !== !goo.side) return null;
-    const outline = createOutline(rect, goo.side);
+    if (goo.border && goo.side === 'top' && rect.covered) return null; // no border to pull there
+    const outline = createOutline(goo.border ? insideBorder(rect, goo.border) : rect, goo.side);
     return { outline, ...outline.locate(pos) };
   }
 
@@ -163,7 +180,9 @@ export function createGooeyCursor(options = {}) {
     const current = goos.find((goo) => goo.el === el && !goo.snap);
     if (current && current.side === side) return;
     if (current) snap(current);
-    const goo = { el, side, foot: 0, shape: null, snap: null };
+    // Decided once, as a hover style may still be fading out
+    const border = borderWidth(el, o.describe(el).frame ?? el);
+    const goo = { el, side, border, foot: 0, shape: null, snap: null };
     const m = measure(goo);
     if (!m || m.outline.max <= m.outline.min) return; // no straight part to stick to
     goo.foot = clamp(m.along, m.outline.min, m.outline.max);
@@ -269,9 +288,11 @@ export function createGooeyCursor(options = {}) {
     };
     // By distance too, so a circle halfway over the edge still stands out
     if (fills) tint = mix(tint, near, ease(dt, 90));
-    renderer.draw({
+    const { frame = goo.el, shade } = o.describe(goo.el);
+    rendererOf(goo).draw({
       el: goo.el,
-      shade: o.describe(goo.el).shade,
+      frame,
+      shade,
       sides: [side(-1, before), side(1, after)],
       ends: [foot - before, foot + after],
       melt: 1 - tint,
@@ -307,9 +328,11 @@ export function createGooeyCursor(options = {}) {
       [tip[0] - ny * round * sign, tip[1] + nx * round * sign],
       ...landing(outline, foot + width * sign, sign, width, reach),
     ];
-    renderer.draw({
+    const { frame = goo.el, shade } = o.describe(goo.el);
+    rendererOf(goo).draw({
       el: goo.el,
-      shade: o.describe(goo.el).shade,
+      frame,
+      shade,
       sides: [side(-1, before), side(1, after)],
       ends: [foot - before, foot + after],
       melt: 0,
@@ -341,10 +364,11 @@ export function createGooeyCursor(options = {}) {
   function drawCircle(drawn) {
     const shape = circleShape();
     const { x, y, r, ux, uy, squash } = shape;
-    if (filled && !drawn) renderer.drawCircle(shape, 1 - tint);
+    if (filledBy && !drawn) filledBy.drawCircle(shape, 1 - tint);
+    const hasImage = !!filledBy && filledBy !== borders;
 
     let d = '';
-    if (shape.tail && !filled) {
+    if (shape.tail && !hasImage) {
       const point = ([along, across]) => pt(x + ux * along - uy * across, y + uy * along + ux * across);
       const [base, bend, tip] = shape.tail;
       const mirror = ([along, across]) => [along, -across];
@@ -361,8 +385,9 @@ export function createGooeyCursor(options = {}) {
     // Inverted, the circle below has to go, or it would be inverted too.
     // Otherwise it stays until it is fully covered.
     const below = o.contrast === 'invert' ? 1 - contrast : Number(contrast < 1);
-    ball.group.style.display = filled ? 'none' : '';
-    ball.group.style.opacity = below;
+    ball.group.style.display = hasImage ? 'none' : '';
+    // In a border, the colour fades out to leave only the line
+    ball.group.style.opacity = filledBy === borders ? below * (1 - tint) : below;
     contrastSvg.style.display = contrast > 0 ? '' : 'none';
     contrastBall.group.style.opacity = contrast;
   }
@@ -406,8 +431,10 @@ export function createGooeyCursor(options = {}) {
     }
 
     renderer?.begin();
+    borders.begin();
     // The newest goo fills the circle, and goes last: the circle is on top
-    const filler = o.circle === 'image' && renderer?.drawCircle ? goos.findLast((goo) => !goo.snap) : null;
+    const newest = goos.findLast((goo) => !goo.snap);
+    const filler = o.circle === 'image' && newest && rendererOf(newest).drawCircle ? newest : null;
     const order = goos.filter((goo) => goo !== filler);
     if (filler) order.push(filler);
     let drawn = false;
@@ -417,23 +444,23 @@ export function createGooeyCursor(options = {}) {
     }
     const wanted = wantedContrast(under);
     if (drawn) {
-      filled = true;
-    } else if (filled) {
+      filledBy = rendererOf(filler);
+    } else if (filledBy) {
       // Let go: back to the colour, and soon if that does not show here
       tint = mix(tint, 0, ease(dt, wanted && thumb ? 40 : o.snapMs / 2));
       if (tint < 0.01) {
         tint = 0;
-        filled = false;
+        filledBy = null;
       }
     }
-    const targetContrast = filled ? 0 : wanted;
+    const targetContrast = filledBy ? 0 : wanted;
     contrast = still ? targetContrast : mix(contrast, targetContrast, ease(dt, 60));
     if (Math.abs(targetContrast - contrast) < 0.01) contrast = targetContrast;
     drawCircle(drawn);
 
     const settled =
       !tail &&
-      !filled &&
+      !filledBy &&
       contrast === targetContrast &&
       !goos.length && // the image under it may still be moving
       Math.hypot(mouse.x - pos.x, mouse.y - pos.y) < 0.1 &&
