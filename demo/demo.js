@@ -1,10 +1,10 @@
 import { createGooeyCursor } from '../src/cursor.js';
 import { createSettings } from './settings.js';
 
-// ?renderer=svg in the address shows the light version, ?circle=image fills the circle too
+// ?renderer=svg in the address shows the light version, ?circle=color keeps the image out of the circle
 const params = new URLSearchParams(location.search);
 const renderer = params.get('renderer') === 'svg' ? 'svg' : 'webgl';
-const circle = renderer === 'webgl' && params.get('circle') === 'image' ? 'image' : 'color';
+const circle = params.get('circle') === 'color' ? 'color' : 'image';
 
 function describe(el) {
   const caption = el.querySelector('.caption');

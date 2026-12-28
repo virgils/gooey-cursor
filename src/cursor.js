@@ -10,7 +10,7 @@ export const DEFAULTS = {
   targets: '[data-goo]', // selector for the thumbnails
   links: 'a, button', // the circle grows over these, as the hand cursor is gone
   color: '#55b29f', // any CSS colour
-  circle: 'color', // or 'image': the circle fills with the image too, WebGL only
+  circle: 'image', // the image runs on into the circle, WebGL only; or 'color'
   // Keeps the circle visible: 'invert' inverts whatever is under it, 'switch'
   // turns it dark or white over its own colour, 'none' does nothing
   contrast: 'invert',

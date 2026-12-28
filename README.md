@@ -1,6 +1,6 @@
 # Gooey cursor
 
-A circle that replaces the mouse cursor and inverts what is under it. When it leaves an image it stays stuck to the edge and pulls the image's own pixels out of the frame. The neck of goo gets thinner as it stretches, melts into green near the circle, which turns green along with it, and snaps once the circle is far enough away.
+A circle that replaces the mouse cursor and inverts what is under it. When it leaves an image it stays stuck to the edge and pulls the image's own pixels out of the frame. The neck of goo gets thinner as it stretches, runs on into the circle, and snaps once the circle is far enough away.
 
 There is also a lightweight SVG version, with goo in one flat colour. See [Two versions](#two-versions).
 
@@ -79,15 +79,15 @@ createGooeyCursor({ renderer: 'svg' }); // SVG: plain goo in the cursor's colour
 
 | | `'webgl'` (default) | `'svg'` |
 | --- | --- | --- |
-| Goo | The image's own pixels, melting into the colour | One flat colour |
+| Goo | The image's own pixels, up into the circle | One flat colour |
 | The image itself | Bends towards the cursor | Stays as it is |
 | Loads | Everything | Skips `goo-gl.js`, about 40% of the code |
 | Images from another domain | Need CORS | Always fine |
 
-With WebGL the circle can fill with the image as well, instead of the goo melting into the colour:
+With WebGL the circle fills with the image as well. The goo can also melt into the colour instead:
 
 ```js
-createGooeyCursor({ circle: 'image' });
+createGooeyCursor({ circle: 'color' });
 ```
 
 The movement, the stretching and the snap are the same in both. The SVG version needs no `describe` for `depth` or `shade`, and ignores `pull`, `pullDepth` and `pullWidth`.
@@ -100,7 +100,7 @@ The movement, the stretching and the snap are the same in both. The SVG version 
 | `targets` | `'[data-goo]'` | Selector for the thumbnails |
 | `links` | `'a, button'` | What the circle grows over |
 | `color` | `'#55b29f'` | Any CSS colour |
-| `circle` | `'color'` | `'image'` lets the image run on into the whole circle while the goo is stuck; it fades back to `color` after the snap. WebGL only |
+| `circle` | `'image'` | `'image'` lets the image run on into the whole circle while the goo is stuck; it fades back to `color` after the snap. `'color'` keeps the circle in `color`, and the goo melts into it. WebGL only |
 | `contrast` | `'invert'` | Keeps the circle visible: `'invert'` always inverts what is under it, `'switch'` turns it dark or white over a background in its own colour, `'none'` does nothing. Both wait while goo is stuck, so the circle matches it |
 | `radius` | `10` | Size of the circle in px; the neck scales with it |
 | `linkScale` | `1.4` | How much it grows over links |

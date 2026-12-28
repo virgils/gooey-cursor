@@ -70,4 +70,4 @@ The meshes lie over the real DOM image, so `matchLook()` copies its current look
 
 ## Checking a change
 
-Look at it in a browser with a real mouse, in both versions (`?renderer=svg` in the demo), with `?circle=image`, and with both kinds of `contrast`. Leave through all four edges, near corners, diagonally, fast and slowly, and while scrolling. Go back on while stuck. Try the captioned card, the one without an image and the pill, also going around its ends, and check that the canvas is empty after a snap.
+Look at it in a browser with a real mouse, in both versions (`?renderer=svg` in the demo), with `?circle=color`, and with both kinds of `contrast`. Leave through all four edges, near corners, diagonally, fast and slowly, and while scrolling. Go back on while stuck. Try the captioned card, the one without an image and the pill, also going around its ends, and check that the canvas is empty after a snap.
