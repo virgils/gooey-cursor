@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Gooey cursor</title>
+  <link rel="stylesheet" href="./src/gooey-cursor.css">
+  <link rel="stylesheet" href="./demo/demo.css">
+  <script type="module" src="./demo/demo.js"></script>
+</head>
+<body>
+  <main>
+    <h1>Gooey cursor</h1>
+    <p>Move over an image, then slowly out of it. <a href="#more">The circle grows over links.</a></p>
+    <p>
+      Goo:
+      <a data-renderer="webgl" href="?renderer=webgl">WebGL, pulls the image</a> ·
+      <a data-renderer="svg" href="?renderer=svg">SVG, plain and light</a>
+    </p>
+    <div class="grid">
+      <a class="card" data-goo href="#stripes"><img src="./demo/stripes.svg" width="1200" height="800" alt="Coloured stripes"></a>
+      <a class="card" data-goo href="#checks"><img src="./demo/checks.svg" width="1200" height="800" alt="Pink and red checks"></a>
+      <a class="card" data-goo href="#rings">
+        <img src="./demo/rings.svg" width="1200" height="800" alt="Coloured rings">
+        <span class="caption">Text on a gradient</span>
+      </a>
+      <div class="card card--plain" data-goo>No image: plain goo</div>
+    </div>
+    <p id="more">The settings are in <code>demo/demo.js</code>.</p>
+  </main>
+</body>
+</html>

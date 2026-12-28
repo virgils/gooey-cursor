@@ -1,0 +1,17 @@
+{
+  "name": "gooey-cursor",
+  "private": true,
+  "version": "0.1.0",
+  "description": "A circle cursor that pulls the pixels of an image along when it leaves it",
+  "type": "module",
+  "exports": {
+    ".": "./src/cursor.js",
+    "./style.css": "./src/gooey-cursor.css"
+  },
+  "scripts": {
+    "dev": "vite"
+  },
+  "devDependencies": {
+    "vite": "^8.3.1"
+  }
+}

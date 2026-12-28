@@ -1,0 +1,28 @@
+/* The two overlays, and hiding the real cursor. Colour: the `color` option. */
+
+.gooey-canvas,
+.gooey-cursor {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483000;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* Set on the first mouse move. Dialogs lie above the overlays, whatever their
+   z-index, so they keep the normal cursor. */
+html.has-gooey-cursor,
+html.has-gooey-cursor :not(dialog, dialog *) {
+  cursor: none !important;
+}
+
+html.has-gooey-cursor dialog {
+  cursor: auto; /* or it inherits the hidden one */
+}
+
+@media print {
+  .gooey-canvas,
+  .gooey-cursor { display: none; }
+}

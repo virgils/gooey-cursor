@@ -1,0 +1,64 @@
+*, *::before, *::after { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: #f2f2ef;
+  color: #141417;
+  font: 18px/1.5 system-ui, sans-serif;
+}
+
+main {
+  max-width: 1040px;
+  margin: 0 auto;
+  padding: 64px 32px 128px;
+}
+
+h1 { margin: 0; line-height: 1.1; }
+a { color: inherit; }
+a[aria-current] { font-weight: 700; text-decoration: none; }
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 48px;
+  margin: 48px 0;
+}
+
+.card {
+  position: relative;
+  display: block;
+  aspect-ratio: 3 / 2;
+  overflow: hidden;
+  border-radius: 2px;
+}
+
+.card img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 0.7s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.card:hover img { transform: scale(1.04); }
+
+/* Its numbers are repeated in demo.js, for the shader */
+.caption {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: flex-end;
+  padding: 20px;
+  background: linear-gradient(to top, rgb(20 20 23 / 0.9) 0%, rgb(20 20 23 / 0.6) 45%, rgb(20 20 23 / 0.1) 100%);
+  color: #f2f2ef;
+  opacity: 0;
+  transition: opacity 0.35s ease;
+}
+
+.card:hover .caption { opacity: 1; }
+
+.card--plain {
+  display: grid;
+  place-items: center;
+  background: #55b29f;
+}

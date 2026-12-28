@@ -1,0 +1,412 @@
+// Green circle in place of the mouse cursor. Leaving a thumbnail pulls its image
+// along by a neck of goo, which thins as it stretches and snaps once the circle
+// is far enough away. Drawn by goo-gl.js, or by the lighter goo-svg.js.
+import { createSvgRenderer } from './goo-svg.js';
+
+export const DEFAULTS = {
+  renderer: 'webgl', // or 'svg': lighter, plain goo without the image in it
+  targets: '[data-goo]', // selector for the thumbnails
+  links: 'a, button', // the circle grows over these, as the hand cursor is gone
+  color: '#55b29f', // any CSS colour
+  radius: 10, // px, of the circle; the neck scales with it
+  linkScale: 1.4,
+  release: 72, // px between the edge and the circle's centre when it snaps
+  followMs: 28, // how far the circle trails the mouse
+  slideMs: 140, // how far the foot of the goo trails along the edge
+  snapMs: 480,
+  pull: 38, // px of the image that end up outside its frame, at most
+  pullDepth: 72, // how far into the image the stretching reaches
+  pullWidth: 56, // and how far to either side of the goo
+  // Extra facts about one thumbnail, all optional. Called every frame while its
+  // goo is out, so keep it light. Returns { frame, covers, depth, shade }: see
+  // the README.
+  describe: () => ({}),
+};
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+const SIDES = {
+  left: { nx: -1, ny: 0 },
+  right: { nx: 1, ny: 0 },
+  top: { nx: 0, ny: -1 },
+  bottom: { nx: 0, ny: 1 },
+};
+
+const clamp = (n, min, max) => Math.min(max, Math.max(min, n));
+const mix = (a, b, t) => a + (b - a) * t;
+const smooth = (t) => t * t * (3 - 2 * t);
+const ease = (dt, ms) => 1 - Math.exp(-dt / ms);
+const pt = (x, y) => `${x.toFixed(2)} ${y.toFixed(2)}`;
+
+function svgEl(name, parent) {
+  const el = document.createElementNS(SVG_NS, name);
+  parent.appendChild(el);
+  return el;
+}
+
+// Returns a function that removes the cursor again
+export function createGooeyCursor(options = {}) {
+  if (!window.matchMedia('(hover: hover) and (pointer: fine)').matches) return () => {};
+
+  const o = { ...DEFAULTS, ...options };
+  const listeners = new AbortController();
+  const { signal } = listeners;
+
+  const root = document.documentElement;
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+  const svg = svgEl('svg', document.body);
+  svg.setAttribute('class', 'gooey-cursor');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.style.fill = o.color;
+  let renderer = null; // no goo until there is one
+  if (o.renderer === 'svg') {
+    renderer = createSvgRenderer(svg);
+  } else {
+    // Loaded only when used, to keep the SVG version light
+    import('./goo-gl.js')
+      .then(({ createGooRenderer }) => (signal.aborted ? null : createGooRenderer(getComputedStyle(svg).fill)))
+      .catch(() => null)
+      .then((webgl) => {
+        if (signal.aborted) return;
+        if (webgl) svg.before(webgl.canvas); // under the circle
+        renderer = webgl ?? createSvgRenderer(svg);
+      });
+  }
+  const tailPath = svgEl('path', svg);
+  const circle = svgEl('circle', svg);
+  circle.setAttribute('r', '1');
+
+  const mouse = { x: 0, y: 0 };
+  const pos = { x: 0, y: 0 };
+  let scale = 0;
+  let visible = false;
+  let overLink = false;
+  let thumb = null; // the one under the circle
+  let goos = []; // stuck to an edge, or shrinking back into it after the snap
+  let tail = null; // what the circle keeps of the neck after the snap
+  let lastTime = 0;
+  let rafId = 0;
+
+  function thumbAt(x, y) {
+    const el = document.elementFromPoint(x, y);
+    return el?.closest(o.targets) ?? null;
+  }
+
+  // How the image moves along with goo of this length
+  function pullFor(goo, m, foot, length) {
+    const depth = Math.min(o.describe(goo.el).depth ?? o.pullDepth, m.inside);
+    // Over 0.6 of the depth the image would fold over itself
+    const pull = Math.min(length * 0.6, o.pull, depth * 0.6);
+    const reach = [Math.max(m.min, foot - o.pullWidth), Math.min(m.max, foot + o.pullWidth)]
+      .map((along) => (m.horizontal ? [along, m.edge] : [m.edge, along]));
+    return { depth, pull, reach, spread: o.pullWidth };
+  }
+
+  // The part of a thumbnail that is not under a sticky header or the like
+  function visibleRect(el) {
+    const { frame = el, covers = [] } = o.describe(el);
+    const { left, right, bottom, top: ownTop } = frame.getBoundingClientRect();
+    if (right <= left || bottom <= ownTop) return null;
+    const top = Math.max(ownTop, ...covers.filter(Boolean).map((cover) => cover.getBoundingClientRect().bottom));
+    if (bottom <= top) return null;
+    // Goo needs a straight edge, so it stays off rounded corners
+    const corner = Math.min(
+      parseFloat(getComputedStyle(frame).borderTopLeftRadius) || 0,
+      (right - left) / 2,
+      (bottom - top) / 2,
+    );
+    return { left, right, top, bottom, corner };
+  }
+
+  // The circle relative to one edge: `d` px out from it, `along` px down it
+  function measure(goo) {
+    const rect = visibleRect(goo.el);
+    if (!rect) return null;
+    const { nx, ny } = SIDES[goo.side];
+    const edge = rect[goo.side];
+    const horizontal = nx === 0;
+    return {
+      horizontal,
+      edge,
+      d: horizontal ? (pos.y - edge) * ny : (pos.x - edge) * nx,
+      along: horizontal ? pos.x : pos.y,
+      min: (horizontal ? rect.left : rect.top) + rect.corner,
+      max: (horizontal ? rect.right : rect.bottom) - rect.corner,
+      inside: horizontal ? rect.bottom - rect.top : rect.right - rect.left,
+    };
+  }
+
+  // The edge the circle just went through, going from `from` to `pos`
+  function crossedSide(el, from) {
+    const rect = visibleRect(el);
+    if (!rect) return null;
+    const sides = Object.keys(SIDES).map((side) => {
+      const axis = SIDES[side].nx ? 'x' : 'y';
+      const before = from[axis] - rect[side];
+      const after = pos[axis] - rect[side];
+      return { side, crossed: before * after <= 0 && before !== after, gap: Math.abs(after) };
+    });
+    const crossed = sides.filter((s) => s.crossed);
+    // None when the page scrolled under a still mouse: the nearest edge it is
+    return (crossed.length ? crossed : sides).sort((a, b) => a.gap - b.gap)[0].side;
+  }
+
+  function stick(el, from) {
+    const side = renderer && crossedSide(el, from);
+    if (!side) return;
+    const current = goos.find((goo) => goo.el === el && !goo.snap);
+    if (current?.side === side) return;
+    if (current) snap(current);
+    const goo = { el, side, foot: 0, shape: null, snap: null };
+    const m = measure(goo);
+    goo.foot = clamp(m.along, m.min, m.max);
+    goos.push(goo);
+  }
+
+  function snap(goo, withTail = true) {
+    const { shape } = goo;
+    if (!shape) {
+      goos = goos.filter((other) => other !== goo);
+      return;
+    }
+    // The neck breaks in the middle: one half each
+    const loose = Math.max(0, shape.length - o.radius);
+    goo.snap = { time: 0, height: loose * 0.5, ...shape };
+    if (withTail) tail = { time: 0, length: loose * 0.4, ux: shape.ux, uy: shape.uy };
+  }
+
+  // Neck from the circle to the edge
+  function drawNeck(goo, dt) {
+    const m = measure(goo);
+    if (!m) {
+      goo.shape = null;
+      snap(goo);
+      return;
+    }
+    if (m.d <= 0) {
+      // Back on the thumbnail. If not, it is a fraction of a pixel short of
+      // the edge, and the next frame will be past it.
+      if (thumb === goo.el || m.d < -2) snap(goo, false);
+      return;
+    }
+    const r = o.radius * scale;
+    const dist = m.d;
+    const near = smooth(clamp(dist / o.radius, 0, 1)); // 0 right on the edge
+    const target = clamp(m.along, m.min, m.max);
+    goo.foot = mix(goo.foot, target, ease(dt, o.slideMs));
+    const foot = clamp(mix(target, goo.foot, near), m.min, m.max);
+
+    const footX = m.horizontal ? foot : m.edge;
+    const footY = m.horizontal ? m.edge : foot;
+    const length = Math.hypot(footX - pos.x, footY - pos.y);
+    const pastCorner = Math.abs(m.along - target) > o.radius * 1.5;
+    if (length > o.release || pastCorner || r < 1) {
+      snap(goo);
+      return;
+    }
+
+    const stretch = smooth(clamp((length - o.radius) / (o.release - o.radius), 0, 1));
+    const half = mix(r, mix(r * 2.1, r * 1.1, stretch), near);
+    const before = Math.min(half, foot - m.min);
+    const after = Math.min(half, m.max - foot);
+
+    // Along the edge, and from the circle to the foot
+    const tx = m.horizontal ? 1 : 0;
+    const ty = m.horizontal ? 0 : 1;
+    const { nx, ny } = SIDES[goo.side];
+    const ux = length > 0.5 ? (footX - pos.x) / length : -nx;
+    const uy = length > 0.5 ? (footY - pos.y) / length : -ny;
+    let vx = -uy;
+    let vy = ux;
+    if (vx * tx + vy * ty < 0) {
+      vx = -vx;
+      vy = -vy;
+    }
+
+    // Where the neck leaves the circle, as an angle from its axis
+    const touching = Math.acos(clamp(dist / Math.max(r, 0.01), 0, 1));
+    const angle = touching + near * mix(0.95, 0.42, stretch);
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
+    // Handles stop short of the axis, so the two sides never cross
+    const pull = Math.min(length * 0.45, (0.8 * r * sin) / Math.max(cos, 0.25));
+
+    const side = (sign, width) => {
+      const x = pos.x + r * (ux * cos + vx * sin * sign);
+      const y = pos.y + r * (uy * cos + vy * sin * sign);
+      const baseX = footX + tx * width * sign;
+      const baseY = footY + ty * width * sign;
+      return [
+        [x, y],
+        [x + (ux * sin - vx * cos * sign) * pull, y + (uy * sin - vy * cos * sign) * pull],
+        [baseX - tx * width * 0.85 * sign, baseY - ty * width * 0.85 * sign],
+        [baseX, baseY],
+      ];
+    };
+    renderer.draw({
+      el: goo.el,
+      shade: o.describe(goo.el).shade,
+      sides: [side(-1, before), side(1, after)],
+      foot: [footX, footY],
+      normal: [nx, ny],
+      melt: 1,
+      ...pullFor(goo, m, foot, dist),
+    });
+    goo.shape = { length, ux, uy, before, after };
+  }
+
+  // After the snap: the half on the edge sinks back into it
+  function drawStump(goo, dt) {
+    const s = goo.snap;
+    s.time += dt;
+    const m = measure(goo);
+    const left = 1 - s.time / (o.snapMs * 0.6);
+    if (!m || left <= 0) {
+      goos = goos.filter((other) => other !== goo);
+      return;
+    }
+    const height = s.height * left ** 3;
+    const foot = clamp(goo.foot, m.min, m.max);
+    const { nx, ny } = SIDES[goo.side];
+    const at = (along, up) => (m.horizontal ? [along, m.edge + ny * up] : [m.edge + nx * up, along]);
+    const start = Math.max(m.min, foot - s.before);
+    const end = Math.min(m.max, foot + s.after);
+    const round = Math.min(4, height / 2);
+    const side = (base, sign) => [
+      at(foot, height),
+      at(foot + round * sign, height),
+      at(mix(base, foot, 0.85), 0),
+      at(base, 0),
+    ];
+    renderer.draw({
+      el: goo.el,
+      shade: o.describe(goo.el).shade,
+      sides: [side(start, -1), side(end, 1)],
+      foot: at(foot, 0),
+      normal: [nx, ny],
+      melt: 0,
+      ...pullFor(goo, m, foot, height * 2),
+    });
+  }
+
+  // The circle, with the other half of the neck springing back into it
+  function drawCircle(dt) {
+    const r = o.radius * scale;
+    let squash = 0;
+    let rotate = 0;
+    let d = '';
+
+    if (tail) {
+      tail.time += dt;
+      const swing = Math.exp(-tail.time / 95) * Math.cos(tail.time / 38);
+      if (tail.time > o.snapMs) {
+        tail = null;
+      } else {
+        const { ux, uy } = tail;
+        const length = tail.length * swing;
+        rotate = (Math.atan2(uy, ux) * 180) / Math.PI;
+        squash = clamp(length / 60, -0.22, 0.12);
+        if (length > 0.5 && r > 1) {
+          const angle = 0.9;
+          const point = (along, across) => pt(pos.x + ux * along - uy * across, pos.y + uy * along + ux * across);
+          const x = r * Math.cos(angle);
+          const y = r * Math.sin(angle);
+          const tip = r + length;
+          d = `M${point(x, y)}Q${point(x + y * 0.8, y * 0.2)} ${point(tip, 0)}Q${point(x + y * 0.8, -y * 0.2)} ${point(x, -y)}Z`;
+        }
+      }
+    }
+
+    tailPath.setAttribute('d', d);
+    circle.setAttribute(
+      'transform',
+      `translate(${pt(pos.x, pos.y)}) rotate(${rotate.toFixed(2)}) scale(${pt(r * (1 + squash), r * (1 - squash))})`,
+    );
+  }
+
+  function tick(now) {
+    const dt = lastTime ? Math.min(now - lastTime, 50) : 16;
+    lastTime = now;
+    const still = reduceMotion.matches;
+
+    const from = { ...pos };
+    const follow = still ? 1 : ease(dt, o.followMs);
+    pos.x = mix(pos.x, mouse.x, follow);
+    pos.y = mix(pos.y, mouse.y, follow);
+
+    const targetScale = !visible ? 0 : overLink ? o.linkScale : 1;
+    scale = still ? targetScale : mix(scale, targetScale, ease(dt, 70));
+
+    const next = visible ? thumbAt(pos.x, pos.y) : null;
+    if (next !== thumb) {
+      if (visible && !still && thumb?.isConnected) stick(thumb, from);
+      if (next && !still) renderer?.prepare(next);
+      thumb = next;
+    }
+
+    renderer?.begin();
+    for (const goo of [...goos]) {
+      if (!goo.snap) drawNeck(goo, dt);
+      if (goo.snap) drawStump(goo, dt);
+    }
+    drawCircle(dt);
+
+    const settled =
+      !tail &&
+      !goos.length && // the image under it may still be moving
+      Math.hypot(mouse.x - pos.x, mouse.y - pos.y) < 0.1 &&
+      Math.abs(targetScale - scale) < 0.005;
+    rafId = settled ? 0 : requestAnimationFrame(tick);
+    if (settled) lastTime = 0;
+  }
+
+  function start() {
+    if (!rafId) rafId = requestAnimationFrame(tick);
+  }
+
+  function hide() {
+    visible = false;
+    start();
+  }
+
+  window.addEventListener('pointermove', (event) => {
+    if (event.pointerType !== 'mouse') return;
+    // A dialog sits above everything and keeps the normal cursor
+    if (event.target instanceof Element && event.target.closest('dialog')) {
+      hide();
+      return;
+    }
+    mouse.x = event.clientX;
+    mouse.y = event.clientY;
+    if (!visible) {
+      visible = true;
+      Object.assign(pos, mouse);
+      thumb = thumbAt(pos.x, pos.y);
+      root.classList.add('has-gooey-cursor'); // only now, so there is always a cursor
+    }
+    const link = event.target instanceof Element ? event.target.closest(o.links) : null;
+    // Not on a thumbnail or its own title, or the goo would swell right as it forms
+    overLink = !!link && !link.closest(o.targets) && !link.querySelector(o.targets);
+    start();
+  }, { passive: true, signal });
+
+  root.addEventListener('pointerleave', hide, { signal });
+  window.addEventListener('blur', hide, { signal });
+  // The page can move under a still mouse
+  window.addEventListener('scroll', start, { passive: true, capture: true, signal });
+  window.addEventListener('resize', start, { signal });
+  // The click may have opened a dialog, or changed what is on the page
+  window.addEventListener('click', () => {
+    if (document.querySelector('dialog[open]')) hide();
+    else start();
+  }, { signal });
+
+  return function destroy() {
+    listeners.abort();
+    cancelAnimationFrame(rafId);
+    renderer?.destroy();
+    svg.remove();
+    root.classList.remove('has-gooey-cursor');
+  };
+}
