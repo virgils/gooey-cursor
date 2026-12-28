@@ -58,15 +58,12 @@ function makeField({ name, label, min, max, step = 1, type = 'range', choices, t
   const id = `setting-${name}`;
   const tip = make('span', { id: `${id}-info`, className: 'tip' }, info);
   tip.setAttribute('role', 'tooltip');
-  const button = make('button', { type: 'button', className: 'info' }, 'i');
-  button.setAttribute('aria-label', `About ${label}`);
-  button.setAttribute('aria-describedby', tip.id);
   if (toggle) {
     const group = makeToggle(name, toggle);
     group.setAttribute('role', 'radiogroup');
     group.setAttribute('aria-label', label);
     group.setAttribute('aria-describedby', tip.id);
-    return make('div', { className: 'field field--toggle' }, group, button, tip);
+    return make('div', { className: 'field field--toggle' }, group, tip);
   }
   const control = choices
     ? make('select', {}, ...Object.entries(choices).map(([value, text]) => make('option', { value }, text)))
@@ -74,43 +71,62 @@ function makeField({ name, label, min, max, step = 1, type = 'range', choices, t
   // Or the browser puts back old values on a reload
   Object.assign(control, { id, name, autocomplete: 'off' });
   control.setAttribute('aria-describedby', tip.id);
-  const heading = make('span', { className: 'name' }, make('label', { htmlFor: id }, label), button);
+  const heading = make('label', { htmlFor: id }, label);
   return make('div', { className: 'field' }, heading, make('output', { htmlFor: id }), control, tip);
 }
 
-// One tooltip at a time, on hover or keyboard focus. Placed by hand, because the
-// panel scrolls and would cut it off.
+// The explanation of a setting shows while the mouse rests anywhere on its row, or
+// its control has focus (keyboard and touch). One at a time, and placed by hand,
+// because the panel scrolls and would cut it off.
 function addTooltips(form) {
+  const DELAY = 350; // so nothing flashes by on the way to a setting
   let open = null;
+  let closedAt = -Infinity;
+  let timer = 0;
 
   function hide() {
-    open?.classList.remove('tip--open');
+    clearTimeout(timer);
+    if (!open) return;
+    open.classList.remove('tip--open');
     open = null;
+    closedAt = performance.now();
   }
 
-  function show({ target }) {
-    const button = target.closest('.info');
-    if (!button) return;
+  function show(row) {
     hide();
-    open = button.closest('.field').querySelector('.tip');
+    open = row.querySelector('.tip');
     open.classList.add('tip--open');
-    const at = button.getBoundingClientRect();
+    const at = row.getBoundingClientRect();
     const { width, height } = open.getBoundingClientRect();
     const beside = form.getBoundingClientRect().right + 8;
     const hasRoom = beside + width < innerWidth - 8;
     const below = at.bottom + 8;
     const fits = below + height < innerHeight - 8;
-    // Right of the panel, or above or below the button where there is no room
+    // Right of the panel, or above or below the row where there is no room
     const x = hasRoom ? beside : Math.min(at.left, innerWidth - width - 8);
     const y = hasRoom ? Math.min(at.top - 8, innerHeight - height - 8) : fits ? below : at.top - height - 8;
     open.style.left = `${Math.max(8, x)}px`;
     open.style.top = `${Math.max(8, y)}px`;
   }
 
-  form.addEventListener('pointerover', show);
-  form.addEventListener('focusin', show);
-  form.addEventListener('click', show); // for touch
-  form.addEventListener('pointerout', ({ target }) => target.closest('.info') && hide());
+  const rowOf = (el) => el?.closest?.('.field');
+
+  form.addEventListener('pointerover', ({ target, relatedTarget, pointerType }) => {
+    const row = rowOf(target);
+    if (!row || row === rowOf(relatedTarget) || pointerType === 'touch') return;
+    clearTimeout(timer);
+    // No wait from one setting to the next
+    if (open || performance.now() - closedAt < DELAY) show(row);
+    else timer = setTimeout(show, DELAY, row);
+  });
+  form.addEventListener('pointerout', ({ target, relatedTarget, pointerType }) => {
+    const row = rowOf(target);
+    if (row && row !== rowOf(relatedTarget) && pointerType !== 'touch') hide();
+  });
+  form.addEventListener('focusin', ({ target }) => {
+    const row = rowOf(target);
+    if (row) show(row);
+  });
   form.addEventListener('focusout', hide);
   window.addEventListener('scroll', hide, { passive: true, capture: true });
   window.addEventListener('keydown', ({ key }) => key === 'Escape' && hide());
