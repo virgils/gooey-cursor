@@ -243,28 +243,31 @@ export function createGooRenderer(accentCss) {
     clear();
   }
 
-  // `sides` are two curves from the tip of the goo to the edge. `pull` is how
-  // deep into the picture the pixels at the edge come from, `depth` how far in
-  // the picture is stretched at all, and `reach` the stretch of edge, from one
-  // point to another, along which it moves: wider than the goo.
+  // `sides` are two curves from the tip of the goo to the edge, `outline` that
+  // edge. `foot`, `ends` (of the two curves) and `reach` are places along it: the
+  // picture moves within `reach`, which is wider than the goo. `pull` is how deep
+  // into the picture the pixels at the edge come from, `depth` how far in the
+  // picture is stretched at all.
   // `ball` is the circle, if the image runs on into it.
-  function draw({ el, sides, foot, normal, pull, depth, reach, spread, melt, shade, ball }) {
+  function draw({ el, sides, ends, outline, foot, pull, depth, reach, spread, melt, shade, ball }) {
     const img = prepare(el);
     dirty = true;
     gl.uniform1i(uniforms.plain, img ? 0 : 1);
     const innerAlpha = img ? matchLook(el, img, shade) : 0;
-    const [nx, ny] = normal;
+    const { x: footX, y: footY, nx, ny } = outline.at(foot);
     const [a, b] = sides;
-    const baseA = a[3];
-    const baseB = b[3];
-    const between = (from, to, v) => [mix(from[0], to[0], v), mix(from[1], to[1], v)];
 
     // Most pull at the foot, fading out to where the picture stays still
-    const pullAt = ([x, y]) => {
-      const q = Math.min(Math.hypot(x - foot[0], y - foot[1]) / spread, 1);
-      return pull * (1 - q * q) ** 2;
+    const pullAt = (s) => {
+      const q = Math.min(Math.abs(s - foot) / spread, 1);
+      return Math.min(pull * (1 - q * q) ** 2, outline.depthAt(s, depth) * 0.6);
     };
-    const heightOf = (p) => (p[0] - foot[0]) * nx + (p[1] - foot[1]) * ny;
+    // The spot `inward` px in from the edge
+    const inside = (s, inward) => {
+      const at = outline.at(s);
+      return [at.x - at.nx * inward, at.y - at.ny * inward];
+    };
+    const heightOf = (p) => (p[0] - footX) * nx + (p[1] - footY) * ny;
     const top = Math.max(heightOf([(a[0][0] + b[0][0]) / 2, (a[0][1] + b[0][1]) / 2]), 0.01);
 
     // How high the picture reaches: up to the tip, or to the far side of the circle
@@ -273,7 +276,6 @@ export function createGooRenderer(accentCss) {
       const { axis, across, cos, sin, r } = ball;
       const box = el.getBoundingClientRect();
       const tip = top / far;
-      const clampTo = (n, p, q) => Math.min(Math.max(n, Math.min(p, q)), Math.max(p, q));
       filling = {
         el,
         shade,
@@ -284,12 +286,9 @@ export function createGooRenderer(accentCss) {
         sourceAt(dx, dy) {
           const along = dx * axis[0] + dy * axis[1];
           const side = dx * across[0] + dy * across[1];
-          const edge = between(baseA, baseB, 0.5 + side / (2 * sin));
-          const x = clampTo(edge[0], reach[0][0], reach[1][0]);
-          const y = clampTo(edge[1], reach[0][1], reach[1][1]);
+          const s = Math.min(Math.max(mix(ends[0], ends[1], 0.5 + side / (2 * sin)), reach[0]), reach[1]);
           const up = Math.min(Math.max(1 - ((1 - tip) * (along + 1)) / (cos + 1), 0), 1);
-          const from = pullAt([x, y]) * (1 - up);
-          return [x - nx * from, y - ny * from];
+          return inside(s, pullAt(s) * (1 - up));
         },
       };
     }
@@ -297,24 +296,31 @@ export function createGooRenderer(accentCss) {
     if (innerAlpha > 0.01) {
       gl.uniform1f(uniforms.alpha, innerAlpha);
       drawGrid(INNER_ROWS, (t, v) => {
-        const [x, y] = between(reach[0], reach[1], v);
-        const inward = depth * t;
-        const from = inward + pullAt([x, y]) * smooth(1 - t);
-        return [x - nx * inward, y - ny * inward, x - nx * from, y - ny * from, 0];
+        const s = mix(reach[0], reach[1], v);
+        const inward = outline.depthAt(s, depth) * t;
+        return [...inside(s, inward), ...inside(s, inward + pullAt(s) * smooth(1 - t)), 0];
       });
     }
 
     gl.uniform1f(uniforms.alpha, 1);
     if (ball) fillCircle(ball, melt);
+    // Both meshes cut a curve into straight bits, but not the same: overlap them
+    const overlap = outline.round ? 0.5 : 0;
+    const straight = (v) => [mix(a[3][0], b[3][0], v), mix(a[3][1], b[3][1], v)];
     drawGrid(ROWS, (t, v) => {
       const pa = bezier(a, t);
       const pb = bezier(b, t);
-      const height = heightOf([(pa[0] + pb[0]) / 2, (pa[1] + pb[1]) / 2]);
-      const [x, y] = between(baseA, baseB, v);
-      const up = Math.min(Math.max(height / top, 0), 1);
-      const from = pullAt([x, y]) * (1 - (up * top) / far);
+      // Rows are straight at the tip, and take the shape of the edge towards it
+      const spot = (w) => {
+        const edge = inside(mix(ends[0], ends[1], w), overlap);
+        const flat = straight(w);
+        return [0, 1].map((i) => mix(pa[i], pb[i], w) + (edge[i] - flat[i]) * t ** 3);
+      };
+      const s = mix(ends[0], ends[1], v);
+      const up = Math.min(Math.max(heightOf(spot(0.5)) / top, 0), 1);
+      const from = pullAt(s) * (1 - (up * top) / far) + overlap * t ** 3;
       const green = melt * smooth(Math.min(Math.max((up - GREEN_FROM) / (GREEN_FULL - GREEN_FROM), 0), 1));
-      return [mix(pa[0], pb[0], v), mix(pa[1], pb[1], v), x - nx * from, y - ny * from, green];
+      return [...spot(v), ...inside(s, from), green];
     });
 
     // As far as it is still in the colour, the circle covers the neck

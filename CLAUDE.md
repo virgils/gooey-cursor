@@ -6,7 +6,8 @@ Vanilla ES modules, no runtime dependencies, no build. `npm run dev` serves the 
 
 ## Files
 
-- `src/cursor.js`: input, state, the frame loop and all geometry. Exports `createGooeyCursor(options)` and `DEFAULTS`.
+- `src/cursor.js`: input, state, the frame loop and the shape of the goo. Exports `createGooeyCursor(options)` and `DEFAULTS`.
+- `src/outline.js`: the edge goo sticks to, as one line with places in px along it. One straight side, or all the way round a box with round corners.
 - `src/goo-gl.js`: WebGL 2 drawing, the default. Gets curves from `cursor.js`, knows nothing about the mouse.
 - `src/goo-svg.js`: the lightweight drawing (`renderer: 'svg'`), flat colour only. Also the fallback without WebGL 2.
 - `src/react.js`: the same cursor as a React component, `gooey-cursor/react`, with its types in `react.d.ts`. The only file that imports React, an optional peer dependency.
@@ -16,7 +17,7 @@ Vanilla ES modules, no runtime dependencies, no build. `npm run dev` serves the 
 
 ## The two renderers
 
-Both have `prepare(el)`, `begin()`, `draw(goo)` and `destroy()`; the WebGL one also has its `canvas`. `cursor.js` calls them without knowing which it has, so a change to the neck's shape belongs in `cursor.js` and works for both. The WebGL one also has `drawCircle()`, for `circle: 'image'`. `goo-svg.js` only uses `sides` from `draw()`.
+Both have `prepare(el)`, `begin()`, `draw(goo)` and `destroy()`; the WebGL one also has its `canvas`. `cursor.js` calls them without knowing which it has, so a change to the neck's shape belongs in `cursor.js` and works for both. The WebGL one also has `drawCircle()`, for `circle: 'image'`. `goo-svg.js` only uses `sides`, `ends` and `outline` from `draw()`.
 
 `goo-gl.js` is imported dynamically, so the SVG version never loads it. Do not import it at the top of a file. Until it is there `renderer` is `null` and there is no goo yet.
 
@@ -28,7 +29,7 @@ Two fixed overlays that ignore the mouse: a WebGL canvas for the goo, and above 
 
 1. `pos` eases towards `mouse`.
 2. `elementFromPoint(pos)` finds the thumbnail under the circle. It uses the circle's position, not the mouse's, so the goo starts where the circle is.
-3. If the circle left a thumbnail, `stick()` works out which edge it crossed and adds a goo. Entering only uploads the texture.
+3. If the circle left a thumbnail, `stick()` works out which edge it crossed (on a round outline there is only one) and adds a goo. Entering only uploads the texture.
 4. Each goo is drawn by `drawNeck()`, or by `drawStump()` once it has snapped.
 5. `drawCircle()` draws the circle, plus the tail springing back after a snap.
 
@@ -38,7 +39,9 @@ Several goos can exist at once, for example one stuck and one shrinking.
 
 Two cubic curves, one per side, from the circle to the edge. They leave along the circle's tangent and arrive flat along the edge. `stretch` (0 to 1) narrows both ends. `near` (0 to 1) fades the effect in over the first radius, so nothing pops at the edge. `foot` is where the goo is stuck; it slides after the circle, which makes the neck lean.
 
-It snaps when longer than `release`, past a corner, or back on the thumbnail.
+Corners of at least 1.5 × `radius` are round: the goo has no `side` and slides on around them. With smaller, unequal or partly covered corners it sticks to one straight side. On a bend `slideTime()` makes the foot hurry, so the neck does not cut through the thumbnail.
+
+It snaps when longer than `release`, past a corner that is not round, or back on the thumbnail.
 
 ## The image (WebGL only)
 
@@ -47,7 +50,7 @@ It snaps when longer than `release`, past a corner, or back on the thumbnail.
 - Inner mesh: over the thumbnail, `depth` px inwards. Bends the picture towards the edge.
 - Neck mesh: between the two curves. Shows what was pulled out, and melts into the colour near the circle.
 
-Both use the same `pullAt()` at the edge, so they join without a seam. Keep that when changing either.
+Both use the same `pullAt()` at the edge, so they join without a seam. On a round edge they also overlap by half a pixel. Keep that when changing either.
 
 With `circle: 'image'` the circle is a mesh too, and the SVG circle is hidden while `filled`. `tint` (0 to 1) says how far it has gone from the colour to the image. The newest stuck goo passes the circle to `draw()` as `ball`, because it goes between the inner mesh and the neck. `filling` keeps its sources, which join the neck's at the tip, so `drawCircle()` can go on drawing it after the snap while `tint` fades.
 
@@ -66,4 +69,4 @@ The meshes lie over the real DOM image, so `matchLook()` copies its current look
 
 ## Checking a change
 
-Look at it in a browser with a real mouse, in both versions (`?renderer=svg` in the demo), and with `?circle=image`. Leave through all four edges, near corners, diagonally, fast and slowly, and while scrolling. Go back on while stuck. Try the captioned card and the one without an image, and check that the canvas is empty after a snap.
+Look at it in a browser with a real mouse, in both versions (`?renderer=svg` in the demo), and with `?circle=image`. Leave through all four edges, near corners, diagonally, fast and slowly, and while scrolling. Go back on while stuck. Try the captioned card, the one without an image and the pill, also going around its ends, and check that the canvas is empty after a snap.

@@ -2,6 +2,7 @@
 // along by a neck of goo, which thins as it stretches and snaps once the circle
 // is far enough away. Drawn by goo-gl.js, or by the lighter goo-svg.js.
 import { createSvgRenderer } from './goo-svg.js';
+import { createOutline } from './outline.js';
 
 export const DEFAULTS = {
   renderer: 'webgl', // or 'svg': lighter, plain goo without the image in it
@@ -26,12 +27,7 @@ export const DEFAULTS = {
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
-const SIDES = {
-  left: { nx: -1, ny: 0 },
-  right: { nx: 1, ny: 0 },
-  top: { nx: 0, ny: -1 },
-  bottom: { nx: 0, ny: 1 },
-};
+const SIDES = ['left', 'right', 'top', 'bottom'];
 
 const clamp = (n, min, max) => Math.min(max, Math.max(min, n));
 const mix = (a, b, t) => a + (b - a) * t;
@@ -102,12 +98,13 @@ export function createGooeyCursor(options = {}) {
 
   // How the image moves along with goo of this length
   function pullFor(goo, m, foot, length) {
-    const depth = Math.min(o.describe(goo.el).depth ?? o.pullDepth, m.inside);
+    const { outline } = m;
+    const depth = Math.min(o.describe(goo.el).depth ?? o.pullDepth, outline.inside);
     // Over 0.6 of the depth the image would fold over itself
     const pull = Math.min(length * 0.6, o.pull, depth * 0.6);
-    const reach = [Math.max(m.min, foot - o.pullWidth), Math.min(m.max, foot + o.pullWidth)]
-      .map((along) => (m.horizontal ? [along, m.edge] : [m.edge, along]));
-    return { depth, pull, reach, spread: o.pullWidth };
+    const spread = Math.min(o.pullWidth, outline.perimeter / 2);
+    const reach = [Math.max(outline.min, foot - spread), Math.min(outline.max, foot + spread)];
+    return { outline, foot, depth, pull, reach, spread: o.pullWidth };
   }
 
   // The part of a thumbnail that is not under a sticky header or the like
@@ -117,39 +114,30 @@ export function createGooeyCursor(options = {}) {
     if (right <= left || bottom <= ownTop) return null;
     const top = Math.max(ownTop, ...covers.filter(Boolean).map((cover) => cover.getBoundingClientRect().bottom));
     if (bottom <= top) return null;
-    // Goo needs a straight edge, so it stays off rounded corners
-    const corner = Math.min(
-      parseFloat(getComputedStyle(frame).borderTopLeftRadius) || 0,
-      (right - left) / 2,
-      (bottom - top) / 2,
-    );
-    return { left, right, top, bottom, corner };
+    const { borderRadius, borderTopLeftRadius } = getComputedStyle(frame);
+    const shortest = Math.min(right - left, bottom - ownTop);
+    const size = parseFloat(borderTopLeftRadius) || 0;
+    const wanted = borderTopLeftRadius.includes('%') ? (size / 100) * shortest : size;
+    const corner = Math.min(wanted, (right - left) / 2, (bottom - top) / 2);
+    // Goo follows corners that are round enough, and stays off the others.
+    // Also off corners that differ, or are partly covered.
+    const round = corner >= o.radius * 1.5 && top === ownTop && !borderRadius.includes(' ');
+    return { left, right, top, bottom, corner, round };
   }
 
-  // The circle relative to one edge: `d` px out from it, `along` px down it
+  // The circle relative to the outline: `d` px out from it, `along` px down it
   function measure(goo) {
     const rect = visibleRect(goo.el);
-    if (!rect) return null;
-    const { nx, ny } = SIDES[goo.side];
-    const edge = rect[goo.side];
-    const horizontal = nx === 0;
-    return {
-      horizontal,
-      edge,
-      d: horizontal ? (pos.y - edge) * ny : (pos.x - edge) * nx,
-      along: horizontal ? pos.x : pos.y,
-      min: (horizontal ? rect.left : rect.top) + rect.corner,
-      max: (horizontal ? rect.right : rect.bottom) - rect.corner,
-      inside: horizontal ? rect.bottom - rect.top : rect.right - rect.left,
-    };
+    // Without a side the goo is on a round outline, which can stop being one
+    if (!rect || rect.round !== !goo.side) return null;
+    const outline = createOutline(rect, goo.side);
+    return { outline, ...outline.locate(pos) };
   }
 
   // The edge the circle just went through, going from `from` to `pos`
-  function crossedSide(el, from) {
-    const rect = visibleRect(el);
-    if (!rect) return null;
-    const sides = Object.keys(SIDES).map((side) => {
-      const axis = SIDES[side].nx ? 'x' : 'y';
+  function crossedSide(rect, from) {
+    const sides = SIDES.map((side) => {
+      const axis = side === 'left' || side === 'right' ? 'x' : 'y';
       const before = from[axis] - rect[side];
       const after = pos[axis] - rect[side];
       return { side, crossed: before * after <= 0 && before !== after, gap: Math.abs(after) };
@@ -160,14 +148,16 @@ export function createGooeyCursor(options = {}) {
   }
 
   function stick(el, from) {
-    const side = renderer && crossedSide(el, from);
-    if (!side) return;
+    const rect = renderer && visibleRect(el);
+    if (!rect) return;
+    const side = rect.round ? null : crossedSide(rect, from); // all one edge when round
     const current = goos.find((goo) => goo.el === el && !goo.snap);
-    if (current?.side === side) return;
+    if (current && current.side === side) return;
     if (current) snap(current);
     const goo = { el, side, foot: 0, shape: null, snap: null };
     const m = measure(goo);
-    goo.foot = clamp(m.along, m.min, m.max);
+    if (!m || m.outline.max <= m.outline.min) return; // no straight part to stick to
+    goo.foot = clamp(m.along, m.outline.min, m.outline.max);
     goos.push(goo);
   }
 
@@ -181,6 +171,26 @@ export function createGooeyCursor(options = {}) {
     const loose = Math.max(0, shape.length - o.radius);
     goo.snap = { time: 0, height: loose * 0.5, ...shape };
     if (withTail) tail = { time: 0, length: loose * 0.4, ux: shape.ux, uy: shape.uy };
+  }
+
+  // The foot trails freely along a straight edge. Round a bend it hurries as it
+  // gets out of the circle's sight, or the neck would cut through the thumbnail.
+  function slideTime(outline, foot, target) {
+    const from = outline.at(foot);
+    const to = outline.at(target);
+    const bend = clamp((1 - from.nx * to.nx - from.ny * to.ny) * 4, 0, 1);
+    const dx = pos.x - from.x;
+    const dy = pos.y - from.y;
+    const facing = clamp((dx * from.nx + dy * from.ny) / Math.max(Math.hypot(dx, dy), 0.01), 0, 1);
+    return Math.max(1, o.slideMs * mix(1, facing, bend));
+  }
+
+  // The last two points of a side of the goo, arriving flat along the edge at
+  // `base`. `width` is how far that is from the foot, `reach` the handle's part of it.
+  function landing(outline, base, sign, width, reach) {
+    const { x, y, nx, ny } = outline.at(base);
+    const handle = width * reach * sign;
+    return [[x + ny * handle, y - nx * handle], [x, y]];
   }
 
   // Neck from the circle to the edge. With `fills`, its image runs on into the
@@ -201,14 +211,14 @@ export function createGooeyCursor(options = {}) {
     const r = o.radius * scale;
     const dist = m.d;
     const near = smooth(clamp(dist / o.radius, 0, 1)); // 0 right on the edge
-    const target = clamp(m.along, m.min, m.max);
-    goo.foot = mix(goo.foot, target, ease(dt, o.slideMs));
-    const foot = clamp(mix(target, goo.foot, near), m.min, m.max);
+    const { outline } = m;
+    const target = clamp(outline.nearest(m.along, goo.foot), outline.min, outline.max);
+    goo.foot = mix(goo.foot, target, ease(dt, slideTime(outline, goo.foot, target)));
+    const foot = clamp(mix(target, goo.foot, near), outline.min, outline.max);
 
-    const footX = m.horizontal ? foot : m.edge;
-    const footY = m.horizontal ? m.edge : foot;
+    const { x: footX, y: footY, nx, ny } = outline.at(foot);
     const length = Math.hypot(footX - pos.x, footY - pos.y);
-    const pastCorner = Math.abs(m.along - target) > o.radius * 1.5;
+    const pastCorner = !!goo.side && Math.abs(m.along - target) > o.radius * 1.5;
     if (length > o.release || pastCorner || r < 1) {
       snap(goo);
       return false;
@@ -216,13 +226,12 @@ export function createGooeyCursor(options = {}) {
 
     const stretch = smooth(clamp((length - o.radius) / (o.release - o.radius), 0, 1));
     const half = mix(r, mix(r * 2.1, r * 1.1, stretch), near);
-    const before = Math.min(half, foot - m.min);
-    const after = Math.min(half, m.max - foot);
+    const before = outline.widthAt(foot, -half);
+    const after = outline.widthAt(foot, half);
 
     // Along the edge, and from the circle to the foot
-    const tx = m.horizontal ? 1 : 0;
-    const ty = m.horizontal ? 0 : 1;
-    const { nx, ny } = SIDES[goo.side];
+    const tx = -ny;
+    const ty = nx;
     const ux = length > 0.5 ? (footX - pos.x) / length : -nx;
     const uy = length > 0.5 ? (footY - pos.y) / length : -ny;
     let vx = -uy;
@@ -243,13 +252,10 @@ export function createGooeyCursor(options = {}) {
     const side = (sign, width) => {
       const x = pos.x + r * (ux * cos + vx * sin * sign);
       const y = pos.y + r * (uy * cos + vy * sin * sign);
-      const baseX = footX + tx * width * sign;
-      const baseY = footY + ty * width * sign;
       return [
         [x, y],
         [x + (ux * sin - vx * cos * sign) * pull, y + (uy * sin - vy * cos * sign) * pull],
-        [baseX - tx * width * 0.85 * sign, baseY - ty * width * 0.85 * sign],
-        [baseX, baseY],
+        ...landing(outline, foot + width * sign, sign, width, 0.85),
       ];
     };
     // By distance too, so a circle halfway over the edge still stands out
@@ -258,8 +264,7 @@ export function createGooeyCursor(options = {}) {
       el: goo.el,
       shade: o.describe(goo.el).shade,
       sides: [side(-1, before), side(1, after)],
-      foot: [footX, footY],
-      normal: [nx, ny],
+      ends: [foot - before, foot + after],
       melt: 1 - tint,
       ball: fills ? { ...circleShape(), axis: [ux, uy], across: [vx, vy], cos, sin } : null,
       ...pullFor(goo, m, foot, dist),
@@ -279,24 +284,25 @@ export function createGooeyCursor(options = {}) {
       return;
     }
     const height = s.height * left ** 3;
-    const foot = clamp(goo.foot, m.min, m.max);
-    const { nx, ny } = SIDES[goo.side];
-    const at = (along, up) => (m.horizontal ? [along, m.edge + ny * up] : [m.edge + nx * up, along]);
-    const start = Math.max(m.min, foot - s.before);
-    const end = Math.min(m.max, foot + s.after);
+    const { outline } = m;
+    const foot = clamp(goo.foot, outline.min, outline.max);
+    const { x, y, nx, ny } = outline.at(foot);
+    const before = Math.min(s.before, foot - outline.min);
+    const after = Math.min(s.after, outline.max - foot);
     const round = Math.min(4, height / 2);
-    const side = (base, sign) => [
-      at(foot, height),
-      at(foot + round * sign, height),
-      at(mix(base, foot, 0.85), 0),
-      at(base, 0),
+    // On a round edge a long handle would leave a bump at the very end
+    const reach = goo.side ? 0.85 : mix(0.33, 0.85, smooth(clamp(height / 10, 0, 1)));
+    const tip = [x + nx * height, y + ny * height];
+    const side = (sign, width) => [
+      tip,
+      [tip[0] - ny * round * sign, tip[1] + nx * round * sign],
+      ...landing(outline, foot + width * sign, sign, width, reach),
     ];
     renderer.draw({
       el: goo.el,
       shade: o.describe(goo.el).shade,
-      sides: [side(start, -1), side(end, 1)],
-      foot: at(foot, 0),
-      normal: [nx, ny],
+      sides: [side(-1, before), side(1, after)],
+      ends: [foot - before, foot + after],
       melt: 0,
       ...pullFor(goo, m, foot, height * 2),
     });

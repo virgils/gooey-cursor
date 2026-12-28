@@ -19,12 +19,16 @@ export function createSvgRenderer(svg) {
     },
 
     // One path per goo: in a shared one, overlapping goo could cut holes
-    draw({ sides: [a, b] }) {
+    draw({ sides: [a, b], ends, outline }) {
+      const base = Array.from({ length: 7 }, (_, i) => {
+        const { x, y } = outline.at(ends[0] + ((ends[1] - ends[0]) * (i + 1)) / 8);
+        return `L${pt([x, y])}`;
+      });
       const path = group.children[used] ?? group.appendChild(document.createElementNS(SVG_NS, 'path'));
       used += 1;
       path.setAttribute(
         'd',
-        `M${pt(a[0])}C${pt(a[1])} ${pt(a[2])} ${pt(a[3])}L${pt(b[3])}C${pt(b[2])} ${pt(b[1])} ${pt(b[0])}Z`,
+        `M${pt(a[0])}C${pt(a[1])} ${pt(a[2])} ${pt(a[3])}${base.join('')}L${pt(b[3])}C${pt(b[2])} ${pt(b[1])} ${pt(b[0])}Z`,
       );
     },
 
