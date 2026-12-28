@@ -18,6 +18,8 @@ const GROUPS = {
       info: 'Colour of the circle, and of the goo where it does not show the image.' },
     { name: 'circle', label: 'Filled with', choices: { color: 'Colour', image: 'Image' }, webglOnly,
       info: 'What the circle shows while goo is stuck to it: its own colour, or the image running on into it.' },
+    { name: 'contrast', label: 'Contrast', choices: { invert: 'Invert', switch: 'Switch colour', none: 'Off' },
+      info: 'Keeps the circle visible. Invert always inverts what is under it. Switch colour turns it dark or white over its own colour, as on the green button. Both wait while goo is stuck.' },
   ],
   Goo: [
     { name: 'release', label: 'Snaps at', min: 50, max: 240, unit: 'px',

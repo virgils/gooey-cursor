@@ -1,6 +1,6 @@
 # Gooey cursor
 
-A green circle that replaces the mouse cursor. When it leaves an image it stays stuck to the edge and pulls the image's own pixels out of the frame. The neck of goo gets thinner as it stretches, melts into green near the circle, and snaps once the circle is far enough away.
+A circle that replaces the mouse cursor and inverts what is under it. When it leaves an image it stays stuck to the edge and pulls the image's own pixels out of the frame. The neck of goo gets thinner as it stretches, melts into green near the circle, which turns green along with it, and snaps once the circle is far enough away.
 
 There is also a lightweight SVG version, with goo in one flat colour. See [Two versions](#two-versions).
 
@@ -101,6 +101,7 @@ The movement, the stretching and the snap are the same in both. The SVG version 
 | `links` | `'a, button'` | What the circle grows over |
 | `color` | `'#55b29f'` | Any CSS colour |
 | `circle` | `'color'` | `'image'` lets the image run on into the whole circle while the goo is stuck; it fades back to `color` after the snap. WebGL only |
+| `contrast` | `'invert'` | Keeps the circle visible: `'invert'` always inverts what is under it, `'switch'` turns it dark or white over a background in its own colour, `'none'` does nothing. Both wait while goo is stuck, so the circle matches it |
 | `radius` | `10` | Size of the circle in px; the neck scales with it |
 | `linkScale` | `1.4` | How much it grows over links |
 | `release` | `72` | Distance in px at which the goo snaps |
@@ -136,6 +137,7 @@ There is an example in `demo/demo.js`.
 - **Images from another domain** need CORS headers and a `crossorigin` attribute. Otherwise the goo is plain green.
 - **What the WebGL goo copies**: `object-fit: cover` or `fill`, `object-position`, scaling, opacity and `grayscale()`. Other filters, `contain`, rotation and text on the image are not copied.
 - **The page background** is read once, at the start, and must be one flat colour if thumbnails are see-through.
+- **`contrast: 'invert'`** needs a page with a background colour, and hardly shows on mid-grey.
 
 ## Licence
 

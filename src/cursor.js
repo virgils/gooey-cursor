@@ -1,6 +1,7 @@
-// Green circle in place of the mouse cursor. Leaving a thumbnail pulls its image
+// A circle in place of the mouse cursor. Leaving a thumbnail pulls its image
 // along by a neck of goo, which thins as it stretches and snaps once the circle
 // is far enough away. Drawn by goo-gl.js, or by the lighter goo-svg.js.
+import { contrastOver } from './contrast.js';
 import { createSvgRenderer } from './goo-svg.js';
 import { createOutline } from './outline.js';
 
@@ -10,6 +11,9 @@ export const DEFAULTS = {
   links: 'a, button', // the circle grows over these, as the hand cursor is gone
   color: '#55b29f', // any CSS colour
   circle: 'color', // or 'image': the circle fills with the image too, WebGL only
+  // Keeps the circle visible: 'invert' inverts whatever is under it, 'switch'
+  // turns it dark or white over its own colour, 'none' does nothing
+  contrast: 'invert',
   radius: 10, // px, of the circle; the neck scales with it
   linkScale: 1.4,
   release: 72, // px between the edge and the circle's centre when it snaps
@@ -73,9 +77,16 @@ export function createGooeyCursor(options = {}) {
         renderer = webgl ?? createSvgRenderer(svg);
       });
   }
-  const tailPath = svgEl('path', svg);
-  const circle = svgEl('circle', svg);
-  circle.setAttribute('r', '1');
+  // The circle and its tail, and the same again on top for `contrast`
+  const contrastSvg = svgEl('svg', document.body);
+  contrastSvg.setAttribute('class', 'gooey-cursor');
+  contrastSvg.setAttribute('aria-hidden', 'true');
+  const [ball, contrastBall] = [svg, contrastSvg].map((parent) => {
+    const group = svgEl('g', parent);
+    const shape = { group, tail: svgEl('path', group), circle: svgEl('circle', group) };
+    shape.circle.setAttribute('r', '1');
+    return shape;
+  });
 
   const mouse = { x: 0, y: 0 };
   const pos = { x: 0, y: 0 };
@@ -88,13 +99,11 @@ export function createGooeyCursor(options = {}) {
   // Only with `circle: 'image'`
   let tint = 0; // 0 is a circle in the colour, 1 one full of image
   let filled = false; // the renderer has an image for the circle
+  let contrast = 0; // 0 is the circle as it is, 1 the one on top
   let lastTime = 0;
   let rafId = 0;
 
-  function thumbAt(x, y) {
-    const el = document.elementFromPoint(x, y);
-    return el?.closest(o.targets) ?? null;
-  }
+  const thumbOf = (el) => el?.closest(o.targets) ?? null;
 
   // How the image moves along with goo of this length
   function pullFor(goo, m, foot, length) {
@@ -333,7 +342,6 @@ export function createGooeyCursor(options = {}) {
     const shape = circleShape();
     const { x, y, r, ux, uy, squash } = shape;
     if (filled && !drawn) renderer.drawCircle(shape, 1 - tint);
-    circle.style.display = filled ? 'none' : '';
 
     let d = '';
     if (shape.tail && !filled) {
@@ -342,12 +350,33 @@ export function createGooeyCursor(options = {}) {
       const mirror = ([along, across]) => [along, -across];
       d = `M${point(base)}Q${point(bend)} ${point(tip)}Q${point(mirror(bend))} ${point(mirror(base))}Z`;
     }
-    tailPath.setAttribute('d', d);
     const rotate = (Math.atan2(uy, ux) * 180) / Math.PI;
-    circle.setAttribute(
-      'transform',
-      `translate(${pt(x, y)}) rotate(${rotate.toFixed(2)}) scale(${pt(r * (1 + squash), r * (1 - squash))})`,
-    );
+    const transform =
+      `translate(${pt(x, y)}) rotate(${rotate.toFixed(2)}) scale(${pt(r * (1 + squash), r * (1 - squash))})`;
+    for (const { circle, tail: path } of [ball, contrastBall]) {
+      circle.setAttribute('transform', transform);
+      path.setAttribute('d', d);
+    }
+
+    // Inverted, the circle below has to go, or it would be inverted too.
+    // Otherwise it stays until it is fully covered.
+    const below = o.contrast === 'invert' ? 1 - contrast : Number(contrast < 1);
+    ball.group.style.display = filled ? 'none' : '';
+    ball.group.style.opacity = below;
+    contrastSvg.style.display = contrast > 0 ? '' : 'none';
+    contrastBall.group.style.opacity = contrast;
+  }
+
+  // Returns how much `contrast` there should be, with the circle over `el`
+  function wantedContrast(el) {
+    const invert = o.contrast === 'invert';
+    contrastSvg.classList.toggle('gooey-cursor--invert', invert);
+    // Goo is in the colour or the image, and the circle has to match it
+    if (!el || o.contrast === 'none' || goos.some((goo) => !goo.snap)) return 0;
+    if (invert) return 1;
+    const color = contrastOver(el, getComputedStyle(svg).fill);
+    if (color) contrastSvg.style.fill = color; // or the last one, while it fades out
+    return color ? 1 : 0;
   }
 
   function tick(now) {
@@ -363,7 +392,8 @@ export function createGooeyCursor(options = {}) {
     const targetScale = !visible ? 0 : overLink ? o.linkScale : 1;
     scale = still ? targetScale : mix(scale, targetScale, ease(dt, 70));
 
-    const next = visible ? thumbAt(pos.x, pos.y) : null;
+    const under = visible ? document.elementFromPoint(pos.x, pos.y) : null;
+    const next = thumbOf(under);
     if (next !== thumb) {
       if (visible && !still && thumb?.isConnected) stick(thumb, from);
       if (next && !still) renderer?.prepare(next);
@@ -385,21 +415,26 @@ export function createGooeyCursor(options = {}) {
       if (!goo.snap) drawn = drawNeck(goo, dt, goo === filler);
       if (goo.snap) drawStump(goo, dt);
     }
+    const wanted = wantedContrast(under);
     if (drawn) {
       filled = true;
     } else if (filled) {
-      // Let go: back to the colour
-      tint = mix(tint, 0, ease(dt, o.snapMs / 2));
+      // Let go: back to the colour, and soon if that does not show here
+      tint = mix(tint, 0, ease(dt, wanted && thumb ? 40 : o.snapMs / 2));
       if (tint < 0.01) {
         tint = 0;
         filled = false;
       }
     }
+    const targetContrast = filled ? 0 : wanted;
+    contrast = still ? targetContrast : mix(contrast, targetContrast, ease(dt, 60));
+    if (Math.abs(targetContrast - contrast) < 0.01) contrast = targetContrast;
     drawCircle(drawn);
 
     const settled =
       !tail &&
       !filled &&
+      contrast === targetContrast &&
       !goos.length && // the image under it may still be moving
       Math.hypot(mouse.x - pos.x, mouse.y - pos.y) < 0.1 &&
       Math.abs(targetScale - scale) < 0.005;
@@ -428,7 +463,7 @@ export function createGooeyCursor(options = {}) {
     if (!visible) {
       visible = true;
       Object.assign(pos, mouse);
-      thumb = thumbAt(pos.x, pos.y);
+      thumb = thumbOf(document.elementFromPoint(pos.x, pos.y));
       root.classList.add('has-gooey-cursor'); // only now, so there is always a cursor
     }
     const link = event.target instanceof Element ? event.target.closest(o.links) : null;
@@ -442,6 +477,8 @@ export function createGooeyCursor(options = {}) {
   // The page can move under a still mouse
   window.addEventListener('scroll', start, { passive: true, capture: true, signal });
   window.addEventListener('resize', start, { signal });
+  // So can the colour under it
+  window.addEventListener('transitionend', start, { signal });
   // The click may have opened a dialog, or changed what is on the page
   window.addEventListener('click', () => {
     if (document.querySelector('dialog[open]')) hide();
@@ -458,6 +495,7 @@ export function createGooeyCursor(options = {}) {
     cancelAnimationFrame(rafId);
     renderer?.destroy();
     svg.remove();
+    contrastSvg.remove();
     root.classList.remove('has-gooey-cursor');
   }
 

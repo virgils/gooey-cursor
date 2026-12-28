@@ -8,6 +8,7 @@ Vanilla ES modules, no runtime dependencies, no build. `npm run dev` serves the 
 
 - `src/cursor.js`: input, state, the frame loop and the shape of the goo. Exports `createGooeyCursor(options)` and `DEFAULTS`.
 - `src/outline.js`: the edge goo sticks to, as one line with places in px along it. One straight side, or all the way round a box with round corners.
+- `src/contrast.js`: whether the circle is over its own colour, and what to use instead.
 - `src/goo-gl.js`: WebGL 2 drawing, the default. Gets curves from `cursor.js`, knows nothing about the mouse.
 - `src/goo-svg.js`: the lightweight drawing (`renderer: 'svg'`), flat colour only. Also the fallback without WebGL 2.
 - `src/react.js`: the same cursor as a React component, `gooey-cursor/react`, with its types in `react.d.ts`. The only file that imports React, an optional peer dependency.
@@ -23,7 +24,7 @@ Both have `prepare(el)`, `begin()`, `draw(goo)` and `destroy()`; the WebGL one a
 
 ## How a frame works
 
-Two fixed overlays that ignore the mouse: a WebGL canvas for the goo, and above it an SVG with the circle and its tail. In SVG mode there is no canvas, and the goo is in the SVG too.
+Fixed overlays that ignore the mouse: a WebGL canvas for the goo, and above it an SVG with the circle and its tail. In SVG mode there is no canvas, and the goo is in the SVG too. A second SVG on top has a copy of the circle for `contrast`, faded in over its own colour (`'switch'`) or always, with a blend mode (`'invert'`). It is out while goo is stuck, as the circle has to match the neck.
 
 `tick()` runs only while something moves, and stops when all is settled. Mouse, scroll, resize and click events restart it. Each frame:
 
@@ -69,4 +70,4 @@ The meshes lie over the real DOM image, so `matchLook()` copies its current look
 
 ## Checking a change
 
-Look at it in a browser with a real mouse, in both versions (`?renderer=svg` in the demo), and with `?circle=image`. Leave through all four edges, near corners, diagonally, fast and slowly, and while scrolling. Go back on while stuck. Try the captioned card, the one without an image and the pill, also going around its ends, and check that the canvas is empty after a snap.
+Look at it in a browser with a real mouse, in both versions (`?renderer=svg` in the demo), with `?circle=image`, and with both kinds of `contrast`. Leave through all four edges, near corners, diagonally, fast and slowly, and while scrolling. Go back on while stuck. Try the captioned card, the one without an image and the pill, also going around its ends, and check that the canvas is empty after a snap.

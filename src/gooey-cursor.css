@@ -1,4 +1,4 @@
-/* The two overlays, and hiding the real cursor. Colour: the `color` option. */
+/* The overlays, and hiding the real cursor. Colour: the `color` option. */
 
 .gooey-canvas,
 .gooey-cursor {
@@ -9,6 +9,12 @@
   height: 100%;
   overflow: hidden;
   pointer-events: none;
+}
+
+/* White, so that the difference is the inverse. For `contrast: 'invert'`. */
+.gooey-cursor--invert {
+  fill: #fff !important;
+  mix-blend-mode: difference;
 }
 
 /* Set on the first mouse move. Dialogs lie above the overlays, whatever their

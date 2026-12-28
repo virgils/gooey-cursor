@@ -31,6 +31,11 @@ export interface GooeyCursorOptions {
   color?: string;
   /** `'image'` fills the circle with the image too, WebGL only. Default `'color'`. */
   circle?: 'color' | 'image';
+  /**
+   * Keeps the circle visible. `'invert'` inverts whatever is under it, `'switch'`
+   * turns it dark or white over its own colour. Default `'invert'`.
+   */
+  contrast?: 'invert' | 'switch' | 'none';
   /** Size of the circle in px. Default 10. */
   radius?: number;
   /** How much the circle grows over links. Default 1.4. */
