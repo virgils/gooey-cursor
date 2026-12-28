@@ -1,17 +1,65 @@
 {
   "name": "gooey-cursor",
-  "private": true,
   "version": "0.1.0",
-  "description": "A circle cursor that pulls the pixels of an image along when it leaves it",
+  "description": "A gooey cursor that pulls the pixels out of your images. WebGL, no dependencies, works with React.",
+  "keywords": [
+    "gooey",
+    "gooey-cursor",
+    "gooey-image",
+    "gooey-effect",
+    "cursor",
+    "custom-cursor",
+    "mouse",
+    "image",
+    "image-hover",
+    "hover",
+    "animation",
+    "webgl",
+    "svg",
+    "react"
+  ],
   "type": "module",
   "exports": {
-    ".": "./src/cursor.js",
-    "./style.css": "./src/gooey-cursor.css"
+    ".": {
+      "types": "./src/cursor.d.ts",
+      "default": "./src/cursor.js"
+    },
+    "./react": {
+      "types": "./src/react.d.ts",
+      "default": "./src/react.js"
+    },
+    "./style.css": "./src/gooey-cursor.css",
+    "./package.json": "./package.json"
   },
+  "types": "./src/cursor.d.ts",
+  "files": [
+    "src"
+  ],
+  "sideEffects": [
+    "*.css"
+  ],
   "scripts": {
     "dev": "vite"
   },
+  "peerDependencies": {
+    "react": ">=18"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    }
+  },
   "devDependencies": {
     "vite": "^8.3.1"
+  },
+  "license": "MIT",
+  "author": "Virgil Spruit",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/virgils/gooey-cursor.git"
+  },
+  "homepage": "https://github.com/virgils/gooey-cursor#readme",
+  "bugs": {
+    "url": "https://github.com/virgils/gooey-cursor/issues"
   }
 }

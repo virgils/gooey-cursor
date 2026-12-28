@@ -13,9 +13,28 @@ npm install
 npm run dev
 ```
 
+The panel next to the images changes the settings while you try them, and copies the code for them.
+
 ## Use
 
-Copy `src/` into your project, or install this folder as a package.
+```bash
+npm install gooey-cursor
+```
+
+```html
+<a data-goo href="/work"><img src="photo.jpg" alt=""></a>
+```
+
+```js
+import { createGooeyCursor } from 'gooey-cursor';
+import 'gooey-cursor/style.css';
+
+const destroy = createGooeyCursor({ color: '#55b29f' });
+```
+
+This needs a bundler that takes CSS imports, such as Vite. TypeScript types are included.
+
+Without a bundler, copy `src/` into your project:
 
 ```html
 <link rel="stylesheet" href="/src/gooey-cursor.css">
@@ -29,9 +48,27 @@ Copy `src/` into your project, or install this folder as a package.
 </script>
 ```
 
-Call it once, when `<body>` exists. It returns a function that removes the cursor again. Thumbnails added to the page later work by themselves.
+Call it once, when `<body>` exists. It returns a function that removes the cursor again. That function also has an `update`, to change options on the go: `destroy.update({ radius: 16 })`. For another `renderer` or `color`, remove the cursor and create a new one. Thumbnails added to the page later work by themselves.
 
 Each target is a box with an `<img>` inside, or the `<img>` itself. A `<video>` in the same box is used while it is visible. Without an image the goo is plain.
+
+## React
+
+```jsx
+import { GooeyCursor } from 'gooey-cursor/react';
+import 'gooey-cursor/style.css';
+
+export function App() {
+  return (
+    <>
+      <GooeyCursor radius={16} circle="image" />
+      <a data-goo href="/work"><img src="photo.jpg" alt="" /></a>
+    </>
+  );
+}
+```
+
+Put it in the app once, on its own as above or around the app: `<GooeyCursor><App /></GooeyCursor>`. Either way there is one cursor for the whole page, and `data-goo` marks the images. The props are the [options](#options) below, and changing them works live. Needs React 18 or newer.
 
 ## Two versions
 
@@ -47,6 +84,12 @@ createGooeyCursor({ renderer: 'svg' }); // SVG: plain goo in the cursor's colour
 | Loads | Everything | Skips `goo-gl.js`, about 40% of the code |
 | Images from another domain | Need CORS | Always fine |
 
+With WebGL the circle can fill with the image as well, instead of the goo melting into the colour:
+
+```js
+createGooeyCursor({ circle: 'image' });
+```
+
 The movement, the stretching and the snap are the same in both. The SVG version needs no `describe` for `depth` or `shade`, and ignores `pull`, `pullDepth` and `pullWidth`.
 
 ## Options
@@ -57,6 +100,7 @@ The movement, the stretching and the snap are the same in both. The SVG version 
 | `targets` | `'[data-goo]'` | Selector for the thumbnails |
 | `links` | `'a, button'` | What the circle grows over |
 | `color` | `'#55b29f'` | Any CSS colour |
+| `circle` | `'color'` | `'image'` lets the image run on into the whole circle while the goo is stuck; it fades back to `color` after the snap. WebGL only |
 | `radius` | `10` | Size of the circle in px; the neck scales with it |
 | `linkScale` | `1.4` | How much it grows over links |
 | `release` | `72` | Distance in px at which the goo snaps |
@@ -92,3 +136,7 @@ There is an example in `demo/demo.js`.
 - **Images from another domain** need CORS headers and a `crossorigin` attribute. Otherwise the goo is plain green.
 - **What the WebGL goo copies**: `object-fit: cover` or `fill`, `object-position`, scaling, opacity and `grayscale()`. Other filters, `contain`, rotation and text on the image are not copied.
 - **The page background** is read once, at the start, and must be one flat colour if thumbnails are see-through.
+
+## Licence
+
+[MIT](LICENSE)

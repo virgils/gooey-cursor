@@ -1,0 +1,192 @@
+// The settings panel of the demo. Only for trying things out: the cursor itself
+// does not need it.
+import { DEFAULTS } from '../src/cursor.js';
+
+const webglOnly = true;
+
+const GROUPS = {
+  Version: [
+    { name: 'renderer', label: 'Drawn with', toggle: { webgl: 'WebGL', svg: 'SVG' },
+      info: 'WebGL pulls the pixels of the image along. SVG is lighter, with goo in one flat colour.' },
+  ],
+  Circle: [
+    { name: 'radius', label: 'Radius', min: 4, max: 40, unit: 'px',
+      info: 'Size of the circle, from its centre to its edge. The neck of goo scales with it.' },
+    { name: 'linkScale', label: 'Growth over links', min: 1, max: 3, step: 0.1, unit: '×',
+      info: 'How much bigger the circle gets over links and buttons. 1 is no growth.' },
+    { name: 'color', label: 'Colour', type: 'color',
+      info: 'Colour of the circle, and of the goo where it does not show the image.' },
+    { name: 'circle', label: 'Filled with', choices: { color: 'Colour', image: 'Image' }, webglOnly,
+      info: 'What the circle shows while goo is stuck to it: its own colour, or the image running on into it.' },
+  ],
+  Goo: [
+    { name: 'release', label: 'Snaps at', min: 50, max: 240, unit: 'px',
+      info: 'How far the circle can get from the image before the goo snaps.' },
+    { name: 'pull', label: 'Image pulled out', min: 0, max: 100, unit: 'px', webglOnly,
+      info: 'How much of the image is pulled out of its frame, at most. Never more than 0.6 of the inward bend, or the image would fold over itself.' },
+    { name: 'pullDepth', label: 'Bend, inwards', min: 10, max: 200, unit: 'px', webglOnly,
+      info: 'How far into the image the stretching reaches, measured from the edge.' },
+    { name: 'pullWidth', label: 'Bend, sideways', min: 10, max: 200, unit: 'px', webglOnly,
+      info: 'How far the edge of the image bends to either side of the goo.' },
+  ],
+  Motion: [
+    { name: 'followMs', label: 'Circle trails', min: 0, max: 300, unit: 'ms',
+      info: 'How far the circle lags behind the mouse. 0 sticks to it, higher is slower.' },
+    { name: 'slideMs', label: 'Foot trails', min: 0, max: 800, unit: 'ms',
+      info: 'How slowly the goo slides along the edge after the circle. Higher makes the neck lean more.' },
+    { name: 'snapMs', label: 'Snap and wobble', min: 100, max: 1500, step: 10, unit: 'ms',
+      info: 'How long the goo takes to spring back and the circle to wobble after a snap.' },
+  ],
+};
+const FIELDS = Object.values(GROUPS).flat();
+
+function make(tag, props = {}, ...children) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children);
+  return node;
+}
+
+function makeToggle(name, options) {
+  return make('div', { className: 'toggle' }, ...Object.entries(options).map(([value, text]) => (
+    make('label', {}, make('input', { type: 'radio', name, value, autocomplete: 'off' }), make('span', {}, text))
+  )));
+}
+
+function makeField({ name, label, min, max, step = 1, type = 'range', choices, toggle, info }) {
+  const id = `setting-${name}`;
+  const tip = make('span', { id: `${id}-info`, className: 'tip' }, info);
+  tip.setAttribute('role', 'tooltip');
+  const button = make('button', { type: 'button', className: 'info' }, 'i');
+  button.setAttribute('aria-label', `About ${label}`);
+  button.setAttribute('aria-describedby', tip.id);
+  if (toggle) {
+    const group = makeToggle(name, toggle);
+    group.setAttribute('role', 'radiogroup');
+    group.setAttribute('aria-label', label);
+    group.setAttribute('aria-describedby', tip.id);
+    return make('div', { className: 'field field--toggle' }, group, button, tip);
+  }
+  const control = choices
+    ? make('select', {}, ...Object.entries(choices).map(([value, text]) => make('option', { value }, text)))
+    : make('input', type === 'range' ? { type, min, max, step } : { type });
+  // Or the browser puts back old values on a reload
+  Object.assign(control, { id, name, autocomplete: 'off' });
+  control.setAttribute('aria-describedby', tip.id);
+  const heading = make('span', { className: 'name' }, make('label', { htmlFor: id }, label), button);
+  return make('div', { className: 'field' }, heading, make('output', { htmlFor: id }), control, tip);
+}
+
+// One tooltip at a time, on hover or keyboard focus. Placed by hand, because the
+// panel scrolls and would cut it off.
+function addTooltips(form) {
+  let open = null;
+
+  function hide() {
+    open?.classList.remove('tip--open');
+    open = null;
+  }
+
+  function show({ target }) {
+    const button = target.closest('.info');
+    if (!button) return;
+    hide();
+    open = button.closest('.field').querySelector('.tip');
+    open.classList.add('tip--open');
+    const at = button.getBoundingClientRect();
+    const { width, height } = open.getBoundingClientRect();
+    const beside = form.getBoundingClientRect().right + 8;
+    const hasRoom = beside + width < innerWidth - 8;
+    const below = at.bottom + 8;
+    const fits = below + height < innerHeight - 8;
+    // Right of the panel, or above or below the button where there is no room
+    const x = hasRoom ? beside : Math.min(at.left, innerWidth - width - 8);
+    const y = hasRoom ? Math.min(at.top - 8, innerHeight - height - 8) : fits ? below : at.top - height - 8;
+    open.style.left = `${Math.max(8, x)}px`;
+    open.style.top = `${Math.max(8, y)}px`;
+  }
+
+  form.addEventListener('pointerover', show);
+  form.addEventListener('focusin', show);
+  form.addEventListener('click', show); // for touch
+  form.addEventListener('pointerout', ({ target }) => target.closest('.info') && hide());
+  form.addEventListener('focusout', hide);
+  window.addEventListener('scroll', hide, { passive: true, capture: true });
+  window.addEventListener('keydown', ({ key }) => key === 'Escape' && hide());
+}
+
+// Fills `form` with the settings, starting from `initial`. `onChange` gets all
+// values, and the name of the one that changed (none after a reset).
+export function createSettings(form, initial, onChange) {
+  const snippet = make('pre', { tabIndex: 0 });
+  snippet.setAttribute('aria-label', 'Code for these settings');
+  const copy = make('button', { type: 'button' }, 'Copy code');
+  const reset = make('button', { type: 'reset' }, 'Reset');
+  const status = make('p', { className: 'status' });
+  status.setAttribute('role', 'status');
+
+  for (const [title, fields] of Object.entries(GROUPS)) {
+    const legend = make('legend', {}, title);
+    if (title === 'Version') legend.className = 'unseen'; // the toggle speaks for itself
+    form.append(make('fieldset', {}, legend, ...fields.map(makeField)));
+  }
+  form.append(snippet, make('div', { className: 'buttons' }, copy, reset, status));
+
+  let values = Object.fromEntries(FIELDS.map(({ name }) => [name, initial[name] ?? DEFAULTS[name]]));
+
+  // Only what differs from the defaults, and does something in this version
+  function code() {
+    const lines = FIELDS
+      .filter((field) => values[field.name] !== DEFAULTS[field.name])
+      .filter((field) => !(field.webglOnly && values.renderer === 'svg'))
+      .map(({ name }) => `  ${name}: ${typeof values[name] === 'number' ? values[name] : `'${values[name]}'`},\n`);
+    return lines.length ? `createGooeyCursor({\n${lines.join('')}});` : 'createGooeyCursor();';
+  }
+
+  function show() {
+    for (const field of FIELDS) {
+      const control = form.elements[field.name];
+      const value = values[field.name];
+      control.value = value;
+      if (field.toggle) continue;
+      if (field.max) {
+        control.style.setProperty('--filled', `${((value - field.min) / (field.max - field.min)) * 100}%`);
+      }
+      const row = control.closest('.field');
+      row.hidden = !!field.webglOnly && values.renderer === 'svg';
+      row.querySelector('output').value = field.unit ? `${value} ${field.unit}` : '';
+    }
+    snippet.textContent = code();
+    status.textContent = '';
+  }
+
+  form.addEventListener('input', ({ target }) => {
+    const { name } = target;
+    values = { ...values, [name]: typeof DEFAULTS[name] === 'number' ? Number(target.value) : target.value };
+    show();
+    onChange({ ...values }, name);
+  });
+
+  form.addEventListener('submit', (event) => event.preventDefault());
+
+  form.addEventListener('reset', (event) => {
+    event.preventDefault();
+    values = Object.fromEntries(FIELDS.map(({ name }) => [name, DEFAULTS[name]]));
+    show();
+    onChange({ ...values });
+  });
+
+  copy.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(snippet.textContent);
+      status.textContent = 'Copied.';
+    } catch {
+      getSelection().selectAllChildren(snippet);
+      status.textContent = 'The browser blocked copying. The code is selected: copy it by hand.';
+    }
+    status.scrollIntoView({ block: 'nearest' }); // the panel itself can scroll
+  });
+
+  addTooltips(form);
+  show();
+  return { ...values };
+}

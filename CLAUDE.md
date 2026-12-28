@@ -9,12 +9,14 @@ Vanilla ES modules, no runtime dependencies, no build. `npm run dev` serves the 
 - `src/cursor.js`: input, state, the frame loop and all geometry. Exports `createGooeyCursor(options)` and `DEFAULTS`.
 - `src/goo-gl.js`: WebGL 2 drawing, the default. Gets curves from `cursor.js`, knows nothing about the mouse.
 - `src/goo-svg.js`: the lightweight drawing (`renderer: 'svg'`), flat colour only. Also the fallback without WebGL 2.
+- `src/react.js`: the same cursor as a React component, `gooey-cursor/react`, with its types in `react.d.ts`. The only file that imports React, an optional peer dependency.
+- `src/cursor.d.ts`: the types, written by hand. Change them along with the options in `DEFAULTS`.
 - `src/gooey-cursor.css`: the overlays, and hiding the real cursor.
 - `demo/`: demo page styles, script and artwork.
 
 ## The two renderers
 
-Both have `prepare(el)`, `begin()`, `draw(goo)` and `destroy()`; the WebGL one also has its `canvas`. `cursor.js` calls them without knowing which it has, so a change to the neck's shape belongs in `cursor.js` and works for both. `goo-svg.js` only uses `sides` from `draw()`.
+Both have `prepare(el)`, `begin()`, `draw(goo)` and `destroy()`; the WebGL one also has its `canvas`. `cursor.js` calls them without knowing which it has, so a change to the neck's shape belongs in `cursor.js` and works for both. The WebGL one also has `drawCircle()`, for `circle: 'image'`. `goo-svg.js` only uses `sides` from `draw()`.
 
 `goo-gl.js` is imported dynamically, so the SVG version never loads it. Do not import it at the top of a file. Until it is there `renderer` is `null` and there is no goo yet.
 
@@ -47,6 +49,8 @@ It snaps when longer than `release`, past a corner, or back on the thumbnail.
 
 Both use the same `pullAt()` at the edge, so they join without a seam. Keep that when changing either.
 
+With `circle: 'image'` the circle is a mesh too, and the SVG circle is hidden while `filled`. `tint` (0 to 1) says how far it has gone from the colour to the image. The newest stuck goo passes the circle to `draw()` as `ball`, because it goes between the inner mesh and the neck. `filling` keeps its sources, which join the neck's at the tip, so `drawCircle()` can go on drawing it after the snap while `tint` fades.
+
 The meshes lie over the real DOM image, so `matchLook()` copies its current look every frame (position, scale, opacity, grayscale, video, gradient). If the inner patch shows up as a visible rectangle, something about the look is not copied: add it there.
 
 ## Pitfalls
@@ -62,4 +66,4 @@ The meshes lie over the real DOM image, so `matchLook()` copies its current look
 
 ## Checking a change
 
-Look at it in a browser with a real mouse, in both versions (`?renderer=svg` in the demo). Leave through all four edges, near corners, diagonally, fast and slowly, and while scrolling. Go back on while stuck. Try the captioned card and the one without an image, and check that the canvas is empty after a snap.
+Look at it in a browser with a real mouse, in both versions (`?renderer=svg` in the demo), and with `?circle=image`. Leave through all four edges, near corners, diagonally, fast and slowly, and while scrolling. Go back on while stuck. Try the captioned card and the one without an image, and check that the canvas is empty after a snap.

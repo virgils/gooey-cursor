@@ -8,6 +8,7 @@ export const DEFAULTS = {
   targets: '[data-goo]', // selector for the thumbnails
   links: 'a, button', // the circle grows over these, as the hand cursor is gone
   color: '#55b29f', // any CSS colour
+  circle: 'color', // or 'image': the circle fills with the image too, WebGL only
   radius: 10, // px, of the circle; the neck scales with it
   linkScale: 1.4,
   release: 72, // px between the edge and the circle's centre when it snaps
@@ -44,9 +45,12 @@ function svgEl(name, parent) {
   return el;
 }
 
-// Returns a function that removes the cursor again
+// Returns a function that removes the cursor again. Its `update(options)` changes
+// options on the go, all but `renderer` and `color`.
 export function createGooeyCursor(options = {}) {
-  if (!window.matchMedia('(hover: hover) and (pointer: fine)').matches) return () => {};
+  if (!window.matchMedia('(hover: hover) and (pointer: fine)').matches) {
+    return Object.assign(() => {}, { update() {} });
+  }
 
   const o = { ...DEFAULTS, ...options };
   const listeners = new AbortController();
@@ -85,6 +89,9 @@ export function createGooeyCursor(options = {}) {
   let thumb = null; // the one under the circle
   let goos = []; // stuck to an edge, or shrinking back into it after the snap
   let tail = null; // what the circle keeps of the neck after the snap
+  // Only with `circle: 'image'`
+  let tint = 0; // 0 is a circle in the colour, 1 one full of image
+  let filled = false; // the renderer has an image for the circle
   let lastTime = 0;
   let rafId = 0;
 
@@ -176,19 +183,20 @@ export function createGooeyCursor(options = {}) {
     if (withTail) tail = { time: 0, length: loose * 0.4, ux: shape.ux, uy: shape.uy };
   }
 
-  // Neck from the circle to the edge
-  function drawNeck(goo, dt) {
+  // Neck from the circle to the edge. With `fills`, its image runs on into the
+  // circle, which is then drawn along with it. Returns whether it was.
+  function drawNeck(goo, dt, fills) {
     const m = measure(goo);
     if (!m) {
       goo.shape = null;
       snap(goo);
-      return;
+      return false;
     }
     if (m.d <= 0) {
       // Back on the thumbnail. If not, it is a fraction of a pixel short of
       // the edge, and the next frame will be past it.
       if (thumb === goo.el || m.d < -2) snap(goo, false);
-      return;
+      return false;
     }
     const r = o.radius * scale;
     const dist = m.d;
@@ -203,7 +211,7 @@ export function createGooeyCursor(options = {}) {
     const pastCorner = Math.abs(m.along - target) > o.radius * 1.5;
     if (length > o.release || pastCorner || r < 1) {
       snap(goo);
-      return;
+      return false;
     }
 
     const stretch = smooth(clamp((length - o.radius) / (o.release - o.radius), 0, 1));
@@ -244,16 +252,20 @@ export function createGooeyCursor(options = {}) {
         [baseX, baseY],
       ];
     };
+    // By distance too, so a circle halfway over the edge still stands out
+    if (fills) tint = mix(tint, near, ease(dt, 90));
     renderer.draw({
       el: goo.el,
       shade: o.describe(goo.el).shade,
       sides: [side(-1, before), side(1, after)],
       foot: [footX, footY],
       normal: [nx, ny],
-      melt: 1,
+      melt: 1 - tint,
+      ball: fills ? { ...circleShape(), axis: [ux, uy], across: [vx, vy], cos, sin } : null,
       ...pullFor(goo, m, foot, dist),
     });
     goo.shape = { length, ux, uy, before, after };
+    return fills;
   }
 
   // After the snap: the half on the edge sinks back into it
@@ -290,38 +302,45 @@ export function createGooeyCursor(options = {}) {
     });
   }
 
-  // The circle, with the other half of the neck springing back into it
-  function drawCircle(dt) {
+  // The circle, with the other half of the neck springing back into it. `tail`
+  // is one side of that half: a quadratic curve, in px along and across (ux, uy).
+  function circleShape() {
     const r = o.radius * scale;
-    let squash = 0;
-    let rotate = 0;
-    let d = '';
-
-    if (tail) {
-      tail.time += dt;
-      const swing = Math.exp(-tail.time / 95) * Math.cos(tail.time / 38);
-      if (tail.time > o.snapMs) {
-        tail = null;
-      } else {
-        const { ux, uy } = tail;
-        const length = tail.length * swing;
-        rotate = (Math.atan2(uy, ux) * 180) / Math.PI;
-        squash = clamp(length / 60, -0.22, 0.12);
-        if (length > 0.5 && r > 1) {
-          const angle = 0.9;
-          const point = (along, across) => pt(pos.x + ux * along - uy * across, pos.y + uy * along + ux * across);
-          const x = r * Math.cos(angle);
-          const y = r * Math.sin(angle);
-          const tip = r + length;
-          d = `M${point(x, y)}Q${point(x + y * 0.8, y * 0.2)} ${point(tip, 0)}Q${point(x + y * 0.8, -y * 0.2)} ${point(x, -y)}Z`;
-        }
-      }
+    const shape = { x: pos.x, y: pos.y, r, ux: 1, uy: 0, squash: 0, tail: null };
+    if (!tail) return shape;
+    const swing = Math.exp(-tail.time / 95) * Math.cos(tail.time / 38);
+    const length = tail.length * swing;
+    shape.ux = tail.ux;
+    shape.uy = tail.uy;
+    shape.squash = clamp(length / 60, -0.22, 0.12);
+    if (length > 0.5 && r > 1) {
+      const angle = 0.9;
+      const x = r * Math.cos(angle);
+      const y = r * Math.sin(angle);
+      shape.tail = [[x, y], [x + y * 0.8, y * 0.2], [r + length, 0]];
     }
+    return shape;
+  }
 
+  // `drawn`: the renderer already drew it, along with a neck
+  function drawCircle(drawn) {
+    const shape = circleShape();
+    const { x, y, r, ux, uy, squash } = shape;
+    if (filled && !drawn) renderer.drawCircle(shape, 1 - tint);
+    circle.style.display = filled ? 'none' : '';
+
+    let d = '';
+    if (shape.tail && !filled) {
+      const point = ([along, across]) => pt(x + ux * along - uy * across, y + uy * along + ux * across);
+      const [base, bend, tip] = shape.tail;
+      const mirror = ([along, across]) => [along, -across];
+      d = `M${point(base)}Q${point(bend)} ${point(tip)}Q${point(mirror(bend))} ${point(mirror(base))}Z`;
+    }
     tailPath.setAttribute('d', d);
+    const rotate = (Math.atan2(uy, ux) * 180) / Math.PI;
     circle.setAttribute(
       'transform',
-      `translate(${pt(pos.x, pos.y)}) rotate(${rotate.toFixed(2)}) scale(${pt(r * (1 + squash), r * (1 - squash))})`,
+      `translate(${pt(x, y)}) rotate(${rotate.toFixed(2)}) scale(${pt(r * (1 + squash), r * (1 - squash))})`,
     );
   }
 
@@ -345,15 +364,36 @@ export function createGooeyCursor(options = {}) {
       thumb = next;
     }
 
+    if (tail) {
+      tail.time += dt;
+      if (tail.time > o.snapMs) tail = null;
+    }
+
     renderer?.begin();
-    for (const goo of [...goos]) {
-      if (!goo.snap) drawNeck(goo, dt);
+    // The newest goo fills the circle, and goes last: the circle is on top
+    const filler = o.circle === 'image' && renderer?.drawCircle ? goos.findLast((goo) => !goo.snap) : null;
+    const order = goos.filter((goo) => goo !== filler);
+    if (filler) order.push(filler);
+    let drawn = false;
+    for (const goo of order) {
+      if (!goo.snap) drawn = drawNeck(goo, dt, goo === filler);
       if (goo.snap) drawStump(goo, dt);
     }
-    drawCircle(dt);
+    if (drawn) {
+      filled = true;
+    } else if (filled) {
+      // Let go: back to the colour
+      tint = mix(tint, 0, ease(dt, o.snapMs / 2));
+      if (tint < 0.01) {
+        tint = 0;
+        filled = false;
+      }
+    }
+    drawCircle(drawn);
 
     const settled =
       !tail &&
+      !filled &&
       !goos.length && // the image under it may still be moving
       Math.hypot(mouse.x - pos.x, mouse.y - pos.y) < 0.1 &&
       Math.abs(targetScale - scale) < 0.005;
@@ -402,11 +442,18 @@ export function createGooeyCursor(options = {}) {
     else start();
   }, { signal });
 
-  return function destroy() {
+  function update(changes) {
+    Object.assign(o, changes);
+    start();
+  }
+
+  function destroy() {
     listeners.abort();
     cancelAnimationFrame(rafId);
     renderer?.destroy();
     svg.remove();
     root.classList.remove('has-gooey-cursor');
-  };
+  }
+
+  return Object.assign(destroy, { update });
 }

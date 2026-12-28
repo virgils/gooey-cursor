@@ -12,11 +12,6 @@
   <main>
     <h1>Gooey cursor</h1>
     <p>Move over an image, then slowly out of it. <a href="#more">The circle grows over links.</a></p>
-    <p>
-      Goo:
-      <a data-renderer="webgl" href="?renderer=webgl">WebGL, pulls the image</a> ·
-      <a data-renderer="svg" href="?renderer=svg">SVG, plain and light</a>
-    </p>
     <div class="grid">
       <a class="card" data-goo href="#stripes"><img src="./demo/stripes.svg" width="1200" height="800" alt="Coloured stripes"></a>
       <a class="card" data-goo href="#checks"><img src="./demo/checks.svg" width="1200" height="800" alt="Pink and red checks"></a>
@@ -26,7 +21,10 @@
       </a>
       <div class="card card--plain" data-goo>No image: plain goo</div>
     </div>
-    <p id="more">The settings are in <code>demo/demo.js</code>.</p>
+    <p id="more">Try the settings in the panel, then copy the code for them.</p>
   </main>
+  <form class="settings" aria-label="Settings">
+    <h2>Settings</h2>
+  </form>
 </body>
 </html>

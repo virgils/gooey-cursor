@@ -129,6 +129,7 @@ export function createGooRenderer(accentCss) {
 
   const textures = new WeakMap();
   let dirty = false;
+  let filling = null; // the image in the circle, kept after the snap
 
   function createTexture(minFilter) {
     const texture = gl.createTexture();
@@ -246,7 +247,8 @@ export function createGooRenderer(accentCss) {
   // deep into the picture the pixels at the edge come from, `depth` how far in
   // the picture is stretched at all, and `reach` the stretch of edge, from one
   // point to another, along which it moves: wider than the goo.
-  function draw({ el, sides, foot, normal, pull, depth, reach, spread, melt, shade }) {
+  // `ball` is the circle, if the image runs on into it.
+  function draw({ el, sides, foot, normal, pull, depth, reach, spread, melt, shade, ball }) {
     const img = prepare(el);
     dirty = true;
     gl.uniform1i(uniforms.plain, img ? 0 : 1);
@@ -265,6 +267,33 @@ export function createGooRenderer(accentCss) {
     const heightOf = (p) => (p[0] - foot[0]) * nx + (p[1] - foot[1]) * ny;
     const top = Math.max(heightOf([(a[0][0] + b[0][0]) / 2, (a[0][1] + b[0][1]) / 2]), 0.01);
 
+    // How high the picture reaches: up to the tip, or to the far side of the circle
+    const far = ball ? Math.max(heightOf([ball.x, ball.y]) + ball.r, top) : top;
+    if (ball) {
+      const { axis, across, cos, sin, r } = ball;
+      const box = el.getBoundingClientRect();
+      const tip = top / far;
+      const clampTo = (n, p, q) => Math.min(Math.max(n, Math.min(p, q)), Math.max(p, q));
+      filling = {
+        el,
+        shade,
+        left: box.left,
+        top: box.top,
+        // The source for a spot in the circle, in radii from its centre. Meets
+        // the neck's own sources where the two join.
+        sourceAt(dx, dy) {
+          const along = dx * axis[0] + dy * axis[1];
+          const side = dx * across[0] + dy * across[1];
+          const edge = between(baseA, baseB, 0.5 + side / (2 * sin));
+          const x = clampTo(edge[0], reach[0][0], reach[1][0]);
+          const y = clampTo(edge[1], reach[0][1], reach[1][1]);
+          const up = Math.min(Math.max(1 - ((1 - tip) * (along + 1)) / (cos + 1), 0), 1);
+          const from = pullAt([x, y]) * (1 - up);
+          return [x - nx * from, y - ny * from];
+        },
+      };
+    }
+
     if (innerAlpha > 0.01) {
       gl.uniform1f(uniforms.alpha, innerAlpha);
       drawGrid(INNER_ROWS, (t, v) => {
@@ -276,16 +305,60 @@ export function createGooRenderer(accentCss) {
     }
 
     gl.uniform1f(uniforms.alpha, 1);
+    if (ball) fillCircle(ball, melt);
     drawGrid(ROWS, (t, v) => {
       const pa = bezier(a, t);
       const pb = bezier(b, t);
       const height = heightOf([(pa[0] + pb[0]) / 2, (pa[1] + pb[1]) / 2]);
       const [x, y] = between(baseA, baseB, v);
       const up = Math.min(Math.max(height / top, 0), 1);
-      const from = pullAt([x, y]) * (1 - up);
+      const from = pullAt([x, y]) * (1 - (up * top) / far);
       const green = melt * smooth(Math.min(Math.max((up - GREEN_FROM) / (GREEN_FULL - GREEN_FROM), 0), 1));
       return [mix(pa[0], pb[0], v), mix(pa[1], pb[1], v), x - nx * from, y - ny * from, green];
     });
+
+    // As far as it is still in the colour, the circle covers the neck
+    if (ball && melt > 0.01) {
+      gl.uniform1f(uniforms.alpha, melt);
+      fillCircle(ball, melt);
+    }
+  }
+
+  // The circle and its tail, with `filling` in it
+  function fillCircle({ x, y, r, ux, uy, squash, tail }, green) {
+    const box = filling.el.getBoundingClientRect();
+    const movedX = box.left - filling.left; // by scrolling, since the snap
+    const movedY = box.top - filling.top;
+    const size = Math.max(r, 0.01);
+    const vertex = (along, across, scaleX = 1, scaleY = 1) => {
+      const [sx, sy] = filling.sourceAt((ux * along - uy * across) / size, (uy * along + ux * across) / size);
+      const px = along * scaleX;
+      const py = across * scaleY;
+      return [x + ux * px - uy * py, y + uy * px + ux * py, sx + movedX, sy + movedY, green];
+    };
+    if (tail) {
+      const [p0, p1, p2] = tail;
+      drawGrid(INNER_ROWS, (t, v) => {
+        const at = (i) => (1 - t) ** 2 * p0[i] + 2 * t * (1 - t) * p1[i] + t * t * p2[i];
+        return vertex(at(0), at(1) * (2 * v - 1));
+      });
+    }
+    drawGrid(ROWS, (t, v) => {
+      const angle = Math.PI * t;
+      return vertex(-Math.cos(angle) * r, Math.sin(angle) * r * (2 * v - 1), 1 + squash, 1 - squash);
+    });
+  }
+
+  // The circle on its own, after the snap, with the image it left with
+  function drawCircle(ball, green) {
+    const { el, shade } = filling;
+    const box = el.getBoundingClientRect();
+    const img = box.width && box.height ? prepare(el) : null; // may be gone by now
+    dirty = true;
+    gl.uniform1i(uniforms.plain, img ? 0 : 1);
+    if (img) matchLook(el, img, shade);
+    gl.uniform1f(uniforms.alpha, 1);
+    fillCircle(ball, green);
   }
 
   function destroy() {
@@ -293,5 +366,5 @@ export function createGooRenderer(accentCss) {
     gl.getExtension('WEBGL_lose_context')?.loseContext();
   }
 
-  return { canvas, prepare, begin, draw, destroy };
+  return { canvas, prepare, begin, draw, drawCircle, destroy };
 }
