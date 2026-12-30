@@ -8,6 +8,8 @@ Plain JavaScript, SVG and WebGL 2. No dependencies and no build step; Vite is on
 
 ## Demo
 
+**[Try it online](https://gooey-cursor.virgilspruit.workers.dev/)**, with a mouse: touch screens keep their normal behaviour. Or run it yourself:
+
 ```bash
 npm install
 npm run dev
