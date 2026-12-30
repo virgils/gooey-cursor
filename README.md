@@ -13,7 +13,7 @@ npm install
 npm run dev
 ```
 
-The panel next to the images changes the settings while you try them, and copies the code for them.
+The panel next to the images changes the settings while you try them, and copies the code for them. Further down are presets to start from: click one to load it into the panel.
 
 ## Use
 

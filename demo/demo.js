@@ -1,4 +1,5 @@
 import { createGooeyCursor } from '../src/cursor.js';
+import { PRESETS } from './presets.js';
 import { createSettings } from './settings.js';
 
 // ?renderer=svg in the address shows the light version, ?circle=color keeps the image out of the circle
@@ -23,10 +24,17 @@ function restart() {
   cursor = createGooeyCursor({ ...current, targets: '[data-goo]', describe });
 }
 
-current = createSettings(document.querySelector('.settings'), { renderer, circle }, (values) => {
+const presetButtons = document.querySelectorAll('[data-preset]');
+
+function markPreset(loaded) {
+  for (const button of presetButtons) button.setAttribute('aria-pressed', button === loaded);
+}
+
+const settings = createSettings(document.querySelector('.settings'), { renderer, circle }, (values) => {
   const { color, renderer: drawnWith, ...live } = values;
   const mustRestart = color !== current.color || drawnWith !== current.renderer;
   current = values;
+  markPreset(null);
   cursor.update(live);
   // A colour picker fires all the time while dragging: wait until it pauses
   if (mustRestart) {
@@ -34,4 +42,13 @@ current = createSettings(document.querySelector('.settings'), { renderer, circle
     timer = setTimeout(restart, 120);
   }
 });
+current = settings.values;
 restart();
+
+for (const button of presetButtons) {
+  const name = (button.querySelector('strong') ?? button).textContent;
+  button.addEventListener('click', () => {
+    settings.load(PRESETS[button.dataset.preset], name);
+    markPreset(button);
+  });
+}

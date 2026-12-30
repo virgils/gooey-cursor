@@ -94,6 +94,31 @@ a { color: inherit; }
   background: none;
 }
 
+.pill--ink { background: #141417; color: #fff; }
+.pill--orange { background: #f0643c; }
+
+section { margin-top: 96px; }
+section h2 { margin: 0; line-height: 1.2; }
+
+/* The name is below the picture: the goo would cover text on it */
+.preset {
+  display: grid;
+  align-content: start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+.preset .card { margin-bottom: 12px; }
+.card--blue { background: #2438f5; }
+
+/* The one that is loaded now, until a setting changes */
+.preset[aria-pressed='true'] strong::after,
+.pill[aria-pressed='true']::after { content: ' ✓'; }
+.pill::after { position: absolute; margin-left: 0.4em; } /* or the pill would get wider */
+
 /* The settings panel. Beside the images, not over them: the goo needs their edges. */
 .settings {
   padding: 20px;

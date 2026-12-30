@@ -133,7 +133,8 @@ function addTooltips(form) {
 }
 
 // Fills `form` with the settings, starting from `initial`. `onChange` gets all
-// values, and the name of the one that changed (none after a reset).
+// values, and the name of the one that changed (none after a reset or preset).
+// Returns the values, and `load(preset)` to replace them.
 export function createSettings(form, initial, onChange) {
   const snippet = make('pre', { tabIndex: 0 });
   snippet.setAttribute('aria-label', 'Code for these settings');
@@ -177,6 +178,12 @@ export function createSettings(form, initial, onChange) {
     status.textContent = '';
   }
 
+  function load(preset) {
+    values = Object.fromEntries(FIELDS.map(({ name }) => [name, preset[name] ?? DEFAULTS[name]]));
+    show();
+    onChange({ ...values });
+  }
+
   form.addEventListener('input', ({ target }) => {
     const { name } = target;
     values = { ...values, [name]: typeof DEFAULTS[name] === 'number' ? Number(target.value) : target.value };
@@ -188,9 +195,7 @@ export function createSettings(form, initial, onChange) {
 
   form.addEventListener('reset', (event) => {
     event.preventDefault();
-    values = Object.fromEntries(FIELDS.map(({ name }) => [name, DEFAULTS[name]]));
-    show();
-    onChange({ ...values });
+    load({});
   });
 
   copy.addEventListener('click', async () => {
@@ -206,5 +211,12 @@ export function createSettings(form, initial, onChange) {
 
   addTooltips(form);
   show();
-  return { ...values };
+  return {
+    values: { ...values },
+    load(preset, name) {
+      load(preset);
+      status.textContent = `${name} loaded.`;
+      form.scrollTop = form.scrollHeight; // to the code, if the panel is cut off
+    },
+  };
 }

@@ -26,6 +26,37 @@
       <button class="pill pill--border" type="button" data-goo>Border button</button>
     </div>
     <p id="more">Try the settings in the panel, then copy the code for them.</p>
+    <section aria-labelledby="presets">
+      <h2 id="presets">Presets</h2>
+      <p>Click one to load its settings and code into the panel, then move out of it.</p>
+      <div class="grid">
+        <button class="preset" type="button" data-preset="honey" aria-pressed="false">
+          <span class="card" data-goo><img src="./demo/waves.svg" width="1200" height="800" alt=""></span>
+          <strong>Honey</strong>
+          <span>Slow, thick and hard to shake off</span>
+        </button>
+        <button class="preset" type="button" data-preset="bubblegum" aria-pressed="false">
+          <span class="card" data-goo><img src="./demo/dots.svg" width="1200" height="800" alt=""></span>
+          <strong>Bubblegum</strong>
+          <span>Pulls out a big piece, then wobbles</span>
+        </button>
+        <button class="preset" type="button" data-preset="elastic" aria-pressed="false">
+          <span class="card card--border" data-goo></span>
+          <strong>Elastic band</strong>
+          <span>A thin line that stretches very far</span>
+        </button>
+        <button class="preset" type="button" data-preset="whale" aria-pressed="false">
+          <span class="card card--plain card--blue" data-goo></span>
+          <strong>Whale</strong>
+          <span>Huge, heavy and always late</span>
+        </button>
+      </div>
+      <div class="pills">
+        <button class="pill pill--ink" type="button" data-goo data-preset="ink" aria-pressed="false">Ink</button>
+        <button class="pill pill--border" type="button" data-goo data-preset="soap" aria-pressed="false">Soap bubble</button>
+        <button class="pill pill--orange" type="button" data-goo data-preset="needle" aria-pressed="false">Needle</button>
+      </div>
+    </section>
   </main>
   <form class="settings" aria-label="Settings">
     <h2>Settings</h2>
