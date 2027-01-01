@@ -61,5 +61,15 @@
   <form class="settings" aria-label="Settings">
     <h2>Settings</h2>
   </form>
+  <!-- Cloudflare Web Analytics, only on the online demo and not in copies of it -->
+  <script type="module">
+    if (location.hostname === 'gooey-cursor.virgilspruit.workers.dev') {
+      const beacon = document.createElement('script');
+      beacon.type = 'module';
+      beacon.src = 'https://static.cloudflareinsights.com/beacon.min.js';
+      beacon.dataset.cfBeacon = '{"token": "1a391976671749c097ed56cb7017cd9b"}';
+      document.body.append(beacon);
+    }
+  </script>
 </body>
 </html>
