@@ -1,6 +1,6 @@
 {
   "name": "gooey-cursor",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "A gooey cursor that pulls the pixels out of your images. WebGL, no dependencies, works with React.",
   "keywords": [
     "gooey",
