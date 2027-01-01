@@ -1,5 +1,7 @@
 # Gooey cursor
 
+[![The circle leaves an image and pulls its pixels out in a neck of goo, which then snaps](https://raw.githubusercontent.com/virgils/gooey-cursor/main/media/gooey-cursor-elements.gif)](https://gooey-cursor.virgilspruit.workers.dev/)
+
 A circle that replaces the mouse cursor and inverts what is under it. When it leaves an image it stays stuck to the edge and pulls the image's own pixels out of the frame. The neck of goo gets thinner as it stretches, runs on into the circle, and snaps once the circle is far enough away.
 
 There is also a lightweight SVG version, with goo in one flat colour. See [Two versions](#two-versions).
@@ -16,6 +18,8 @@ npm run dev
 ```
 
 The panel next to the images changes the settings while you try them, and copies the code for them. Further down are presets to start from: click one to load it into the panel.
+
+[![The presets Ink, Soap bubble and Needle, each with its own goo](https://raw.githubusercontent.com/virgils/gooey-cursor/main/media/gooey-cursor-buttons.gif)](https://gooey-cursor.virgilspruit.workers.dev/)
 
 ## Use
 
